@@ -250,21 +250,21 @@
         <check_box
          control_name="SLPosSyncShare"
          height="16"
-         label="Share my precise position with nearby Slipstream users"
+         label="Share my precise position with nearby Jorvik users"
          layout="topleft"
          left="30"
          name="pos_sync_share"
-         tool_tip="Other Slipstream viewers nearby draw your avatar exactly where your viewer shows it (sent through the #Slipstream Helper). It is only ever drawn within 2 m of where the region has you, and it changes nothing the region decides: hits, collisions, sits and cameras still use the region's position. Off, or while RLV hides your location, nothing is sent. Still being tuned, so it is off until you turn it on."
+         tool_tip="Other Jorvik viewers nearby draw your avatar exactly where your viewer shows it (sent through the #Slipstream Helper). It is only ever drawn within 2 m of where the region has you, and it changes nothing the region decides: hits, collisions, sits and cameras still use the region's position. Off, or while RLV hides your location, nothing is sent. Still being tuned, so it is off until you turn it on."
          top_pad="8"
          width="450" />
         <check_box
          control_name="SLPosSyncReceive"
          height="16"
-         label="Draw nearby Slipstream users at their precise positions"
+         label="Draw nearby Jorvik users at their precise positions"
          layout="topleft"
          left="30"
          name="pos_sync_receive"
-         tool_tip="Nearby Slipstream users who share their position are drawn exactly where their own viewers show them (received through the #Slipstream Helper), never more than 2 m from where the region has them. Visual only: hits, collisions, sits and cameras still use the region's position. Still being tuned, so it is off until you turn it on."
+         tool_tip="Nearby Jorvik users who share their position are drawn exactly where their own viewers show them (received through the #Slipstream Helper), never more than 2 m from where the region has them. Visual only: hits, collisions, sits and cameras still use the region's position. Still being tuned, so it is off until you turn it on."
          top_pad="4"
          width="450" />
     <button

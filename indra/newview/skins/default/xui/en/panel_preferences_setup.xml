@@ -184,7 +184,7 @@
     left_delta="50"
     mouse_opaque="true"
     name="update_check_enabled"
-    tool_tip="Once a day, ask slipstreamviewer.org whether a newer Slipstream is out and tell you if so. Nothing about you is sent. Nothing is downloaded or installed without you."
+    tool_tip="Once a day, ask slipstreamviewer.org whether a newer Jorvik is out and tell you if so. Nothing about you is sent. Nothing is downloaded or installed without you."
     width="170"
     top_pad="5"/>
   <button

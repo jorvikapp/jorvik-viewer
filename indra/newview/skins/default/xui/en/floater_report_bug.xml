@@ -377,7 +377,7 @@
        top="6"
        width="534"
        wrap="true">
-        This is everything the report sends, as it will be sent. It becomes a public issue on the Slipstream issue tracker.
+        This is everything the report sends, as it will be sent. It becomes a public issue on the Jorvik issue tracker.
       </text>
       <text_editor
        follows="all"

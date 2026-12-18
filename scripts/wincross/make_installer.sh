@@ -1,16 +1,16 @@
 #!/bin/bash
 # Build the Windows installer (NSIS) from a staged Windows package.
 #   make_installer.sh <stage dir> <output .exe> <file version a.b.c.d> <display version> [app name]
-# The app name (default "Slipstream") names the install folder, shortcuts and uninstall
+# The app name (default "Jorvik Viewer") names the install folder, shortcuts and uninstall
 # entry; Jetstream builds pass "Slipstream Jetstream" so they install beside a Beta / Release.
 # Needs makensis (apt install nsis). The installer's file list and the uninstaller's
 # removal list are generated from the stage, so the uninstaller removes exactly what was
 # installed. Inno Setup leftovers from viewer_manifest.py (installers/, *.iss) are skipped.
 set -euo pipefail
-STAGE=$(realpath "$1"); OUT=$(realpath -m "$2"); FILEVER="$3"; DISPVER="$4"; APPNAME="${5:-Slipstream}"
+STAGE=$(realpath "$1"); OUT=$(realpath -m "$2"); FILEVER="$3"; DISPVER="$4"; APPNAME="${5:-Jorvik Viewer}"
 SRC="$(cd "$(dirname "$0")/../.." && pwd)/indra/newview/installers/windows"
 command -v makensis >/dev/null || { echo "make_installer: makensis not found (apt install nsis)"; exit 2; }
-[ -f "$STAGE/SlipstreamViewer.exe" ] || { echo "make_installer: $STAGE has no SlipstreamViewer.exe"; exit 1; }
+[ -f "$STAGE/JorvikViewer.exe" ] || { echo "make_installer: $STAGE has no JorvikViewer.exe"; exit 1; }
 
 LISTS=$(mktemp -d); trap 'rm -rf "$LISTS"' EXIT
 : > "$LISTS/install_list.nsh"; : > "$LISTS/uninstall_list.txt"

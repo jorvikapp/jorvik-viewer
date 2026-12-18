@@ -32,8 +32,8 @@
 # prints KEY=value lines: VERSION BUILD FULL_VERSION CHANNEL KIND PRERELEASE LABEL ARTIFACT_BASE
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-CHANNEL_BASE="Slipstream"
-ARTIFACT_PREFIX="Slipstream"
+CHANNEL_BASE="Jorvik Viewer"
+ARTIFACT_PREFIX="Jorvik_Viewer"
 
 TAG="${1:-}"
 if [ -z "$TAG" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then TAG="${GITHUB_REF_NAME:-}"; fi
@@ -47,15 +47,15 @@ PRERELEASE=true
 # Test builds: the CI run number (when there is one) + commit identify the artifact.
 RUN="${GITHUB_RUN_NUMBER:-}"
 LABEL="${VERSION}.0${RUN:+-r$RUN}-${SHORT}"
-if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-beta\.([0-9]+))?$ ]]; then
+if [[ "$TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-(alpha|beta)\.([0-9]+))?$ ]]; then
   TAG_VERSION="${BASH_REMATCH[1]}"
   if [ "$TAG_VERSION" != "$VERSION" ]; then
     echo "version.sh: tag $TAG does not match VIEWER_VERSION.txt ($VERSION); run 'make version-bump VERSION=$TAG_VERSION' and commit" >&2
     exit 1
   fi
   if [ -n "${BASH_REMATCH[2]}" ]; then
-    KIND=beta
-    BUILD="${BASH_REMATCH[3]}"
+    KIND="${BASH_REMATCH[3]}"
+    BUILD="${BASH_REMATCH[4]}"
   else
     KIND=release; PRERELEASE=false
     # One past this version's last beta (tags are fetched with the checkout).
@@ -75,15 +75,16 @@ elif [[ "$TAG" =~ ^jetstream-([0-9]+\.[0-9]+\.[0-9]+)\.([0-9]+)$ ]]; then
   BUILD="${BASH_REMATCH[2]}"
   LABEL="${VERSION}-jetstream.${BUILD}"
 elif [[ "$TAG" =~ ^v[0-9] ]]; then
-  echo "version.sh: tag $TAG is not vX.Y.Z or vX.Y.Z-beta.N" >&2
+  echo "version.sh: tag $TAG is not vX.Y.Z, vX.Y.Z-alpha.N or vX.Y.Z-beta.N" >&2
   exit 1
 fi
 
 case "$KIND" in
   release) CHANNEL="$CHANNEL_BASE Release" ;;
+  alpha)   CHANNEL="$CHANNEL_BASE Alpha" ;;
   beta)    CHANNEL="$CHANNEL_BASE Beta" ;;
   jetstream) CHANNEL="$CHANNEL_BASE Jetstream" ;;
-  *)       CHANNEL="$CHANNEL_BASE Test" ;;
+  *)       CHANNEL="$CHANNEL_BASE Alpha" ;;   # untagged / manual builds
 esac
 
 echo "VERSION=$VERSION"

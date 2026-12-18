@@ -1,4 +1,4 @@
-# Build Slipstream Viewer locally on Linux (developed for Arch/CachyOS).
+# Build Jorvik Viewer locally on Linux (developed for Arch/CachyOS).
 #
 # Plain CMake (indra/CMakePresets.json) + this thin wrapper; no autobuild. The 3p
 # prebuilt packages are fetched by CMake itself at configure time
@@ -29,7 +29,7 @@ ROOT       := $(CURDIR)
 VENV       := $(ROOT)/.venv
 VENV_PY    := $(VENV)/bin/python
 BUILD_DIR  := $(ROOT)/build-linux-x86_64
-LAUNCHER   := $(BUILD_DIR)/newview/packaged/slipstream
+LAUNCHER   := $(BUILD_DIR)/newview/packaged/jorvik-viewer
 
 # CMake configure preset (indra/CMakePresets.json). CONFIGURATION is the old
 # LEGACY alias for PRESET (old autobuild configuration name), still accepted: ReleaseOS -> linux-releaseos,
@@ -75,7 +75,7 @@ endif
 export PYTHON := $(VENV_PY)
 # Versioning (scripts/ci/version.sh): MAJOR.MINOR.PATCH from
 # indra/newview/VIEWER_VERSION.txt, BUILD from CI (0 locally), channel from the tag.
-VIEWER_CHANNEL ?= Slipstream Test
+VIEWER_CHANNEL ?= Jorvik Viewer Alpha
 BUILD_ID       ?= 0
 EXTRA_CMAKE_FLAGS += "-DVIEWER_CHANNEL=$(VIEWER_CHANNEL)" "-DVIEWER_BUILD_ID=$(BUILD_ID)"
 # Developer test-control channel (indra/newview/sltestctl.h): `make TESTCTL=1` for our own
@@ -240,7 +240,7 @@ version-bump:
 # TARBALL=1 the minutes-long xz of the ~330MB tree). Build explicitly (make build)
 # when sources changed.
 run:
-	cd $(BUILD_DIR)/newview/packaged && ./slipstream
+	cd $(BUILD_DIR)/newview/packaged && ./jorvik-viewer
 
 clean:
 	rm -rf $(BUILD_DIR)

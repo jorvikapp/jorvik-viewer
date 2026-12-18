@@ -1,14 +1,14 @@
-; Slipstream Windows installer (NSIS 3, built on Linux by scripts/wincross/make_installer.sh).
+; Jorvik Viewer Windows installer (NSIS 3, built on Linux by scripts/wincross/make_installer.sh).
 ;
-; Per-user install (no admin prompt) to %LOCALAPPDATA%\Programs\Slipstream. Installing a
+; Per-user install (no admin prompt) to %LOCALAPPDATA%\Programs\Jorvik Viewer. Installing a
 ; newer build over an older one replaces the program files in place. The uninstaller
 ; removes exactly the files this installer put there (uninstall_list.nsh, generated from
-; the staged package) and keeps %APPDATA%\SlipstreamViewer (settings, chat logs) unless
+; the staged package) and keeps %APPDATA%\JorvikViewer (settings, chat logs) unless
 ; the user ticks the option to remove it.
 ;
 ; Defines (makensis -D...): VERSION (e.g. 0.12.0.123), DISPLAY_VERSION (e.g. 0.12.0 Beta 5),
 ; SRCDIR (staged package), OUTFILE, ASSETS (this directory), LISTS (dir with the generated
-; install_list.nsh / uninstall_list.nsh), APP_NAME (optional, default Slipstream).
+; install_list.nsh / uninstall_list.nsh), APP_NAME (optional, default Jorvik Viewer).
 
 Unicode true
 SetCompressor /SOLID lzma
@@ -20,13 +20,13 @@ RequestExecutionLevel user
 !include "FileFunc.nsh"
 
 !ifndef APP_NAME
-  !define APP_NAME    "Slipstream"   ; Jetstream builds: "Slipstream Jetstream" (installs beside it)
+  !define APP_NAME    "Jorvik Viewer"
 !endif
-!define APP_EXE       "SlipstreamViewer.exe"
-!define APP_DATA      "SlipstreamViewer"
-!define PUBLISHER     "Slipstream Viewer"
-!define WEBSITE       "https://slipstreamviewer.org"
-!define UNINST_EXE    "Uninstall Slipstream.exe"
+!define APP_EXE       "JorvikViewer.exe"
+!define APP_DATA      "JorvikViewer"
+!define PUBLISHER     "Xuruh"
+!define WEBSITE       "https://github.com/jorvikapp/jorvik-viewer"
+!define UNINST_EXE    "Uninstall Jorvik Viewer.exe"
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
 !define APP_KEY       "Software\${APP_NAME}"
 

@@ -4,7 +4,7 @@
   whose panel came from SkoomaStorm's panel_preferences_combat.xml (<SS:Skoomastream>,
   the over-the-shoulder camera and the reticle) and SoapStorm (ADS, Kill Feed, Hit Marker).
 
-  Slipstream: everything sits behind the one CombatFX checkbox at the top; the sub-tabs
+  Jorvik: everything sits behind the one CombatFX checkbox at the top; the sub-tabs
   only show while it is on.
 
   Layout grid, kept identical on every tab so the value boxes line up:

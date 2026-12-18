@@ -94,6 +94,48 @@
    expanded="true"
    fit_panel="false"
    layout="topleft"
+   name="jorvik_credits_tab"
+   title="Jorvik Viewer">
+    <panel
+     border="false"
+     follows="all"
+     left="10"
+     name="jorvik_credits_panel"
+     height="80"
+     top="10">
+      <text
+          follows="top|left|right"
+          font.style="BOLD"
+          height="20"
+          layout="topleft"
+          left="5"
+          name="jorvik_credits_intro"
+          top="0"
+          width="465"
+          wrap="true">
+Jorvik Viewer by Xuruh
+      </text>
+      <text_editor
+       enabled="false"
+       follows="top|left"
+       height="50"
+       bg_readonly_color="Transparent"
+       left="5"
+       text_color="LtGray"
+       max_length="65536"
+       name="jorvik_credit_names"
+       top_pad="5"
+       width="545"
+       word_wrap="true">
+Xuruh: Jorvik Viewer, its OpenSim support (outfits, avatar baking, hypergrid fixes) and look.
+Jorvik is built on Slipstream; thank you to its developers and contributors below.
+      </text_editor>
+    </panel>
+  </accordion_tab>
+  <accordion_tab
+   expanded="true"
+   fit_panel="false"
+   layout="topleft"
    name="slipstream_contributors_tab"
    title="Slipstream contributors">
     <panel
@@ -113,7 +155,7 @@
           top="0"
           width="465"
           wrap="true">
-Thank you to everyone who has contributed to Slipstream:
+Jorvik is based on Slipstream. Thank you to everyone who has contributed to Slipstream:
       </text>
       <text_editor
        enabled="false"
@@ -155,7 +197,7 @@ squeedledorf (GunMetal-DX): game controller support, CombatFX (hit markers, kill
           top="0"
           width="465"
           wrap="true">
-Slipstream includes code from other open source viewers, used under the LGPL 2.1:
+Jorvik and Slipstream include code from other open source viewers, used under the LGPL 2.1:
       </text>
       <text_editor
        enabled="false"
@@ -171,7 +213,8 @@ Slipstream includes code from other open source viewers, used under the LGPL 2.1
        word_wrap="true">
 Firestorm Viewer (The Phoenix Firestorm Project, Inc.): area search, teleport history, LSL preprocessor (Copyright (c) 2010 Modular Systems), virtual trackpad, Photo Studio camera controls.
 Black Dragon Viewer (NiranV Dean): camera tools, camera recording, bone camera, depth of field focus modes.
-Alchemy Viewer: the Lightbox that Photo Studio grew from.
+Alchemy Viewer: the Lightbox that Photo Studio grew from; Jorvik's look follows Alchemy's colours.
+Firestorm Viewer: the approach behind Jorvik's OpenSim avatar baking and appearance upload.
       </text_editor>
     </panel>
   </accordion_tab>
@@ -197,7 +240,9 @@ Alchemy Viewer: the Lightbox that Photo Studio grew from.
        right="-5"
        word_wrap="true"
        parse_urls="true">
-Slipstream Viewer Copyright (C) 2026 Bluefast Studios. Slipstream is based on the Second Life viewer, Copyright (C) Linden Research, Inc., and includes code from Firestorm Viewer (The Phoenix Firestorm Project, Inc.), Black Dragon Viewer (NiranV Dean) and Alchemy Viewer (Alchemy Development Group), all under the GNU LGPL 2.1. Source code: https://git.slipstreamviewer.org/sky_line/Slipstream
+Jorvik Viewer Copyright (C) 2026 Xuruh. Source code: https://github.com/jorvikapp/jorvik-viewer
+
+Jorvik is based on Slipstream Viewer, Copyright (C) 2026 Bluefast Studios. Slipstream is based on the Second Life viewer, Copyright (C) Linden Research, Inc., and includes code from Firestorm Viewer (The Phoenix Firestorm Project, Inc.), Black Dragon Viewer (NiranV Dean) and Alchemy Viewer (Alchemy Development Group), all under the GNU LGPL 2.1. Source code: https://github.com/jorvikapp/jorvik-viewer
 
 This library is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation; version 2.1 of the License only which can be found in doc/LGPL-licence.txt in this distribution (or online at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt).
 
