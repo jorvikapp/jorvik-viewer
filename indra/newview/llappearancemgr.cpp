@@ -33,6 +33,7 @@
 #include "llagentwearables.h"
 #include "llappearancelistener.h"
 #include "llappearancemgr.h"
+#include "jvlocalbake.h"
 #include "slbridge.h"
 #include "llattachmentsmgr.h"
 #include "llcommandhandler.h"
@@ -3923,6 +3924,12 @@ void LLAppearanceMgr::updateAppearanceFromCOF(bool enforce_item_restrictions,
         else
             requestServerAppearanceUpdate();
     }
+    else if (JVLocalBake::active())
+    {
+        // #OpenSim: no server-side baking here: the outfit is in place, bake it locally
+        // (at login and after every outfit change).
+        JVLocalBake::requestBake();
+    }
 
     LLUUID current_outfit_id = getCOF();
 
@@ -5493,7 +5500,15 @@ void LLAppearanceMgr::serverAppearanceUpdateCoro(LLCoreHttpUtil::HttpCoroutineAd
     }
     if (gAgent.getRegion()->getCentralBakeVersion() == 0)
     {
-        LL_WARNS("Avatar") << "Region does not support baking" << LL_ENDL;
+        // #OpenSim: no server-side baking on this grid: bake here and upload.
+        if (JVLocalBake::active())
+        {
+            JVLocalBake::requestBake();
+        }
+        else
+        {
+            LL_WARNS("Avatar") << "Region does not support baking" << LL_ENDL;
+        }
         return;
     }
 

@@ -313,6 +313,13 @@ public:
     void clearOffscreenDepth();
     bool inOffscreen() const { return !mOffStack.empty(); }
     void recordOffscreen(VkCommandBuffer cmd, uint32_t frameSlot);
+    // #OpenSim local baking: copy a render target to host memory. The copy is recorded
+    // after this frame's offscreen runs (so it sees what they drew) and `done` runs once
+    // the frame using it has retired, from a later recordOffscreen() of the same slot,
+    // with the RGBA8 rows in image order (row 0 = GL's bottom row, as glReadPixels).
+    // `done` gets an empty vector if the target went away first.
+    using TargetReadbackFn = std::function<void(std::vector<uint8_t>&& rgba, uint32_t w, uint32_t h)>;
+    void requestTargetReadback(uint32_t texId, TargetReadbackFn done);
     // Alpha test threshold (LLRender::setMinimumAlpha); offscreen segments only.
     void setMinimumAlpha(float a);
 
@@ -1050,6 +1057,18 @@ private:
         bool clearColor; float clear[4]; bool clearDepth;
     };
     std::vector<OffRun> mOffRuns;
+    struct TargetReadback
+    {
+        uint32_t tex = 0;
+        TargetReadbackFn done;
+        GpuBuffer host;
+        uint32_t w = 0, h = 0;
+        uint32_t slot = 0;
+        bool recorded = false;
+    };
+    std::vector<TargetReadback> mTargetReadbacks;
+    void completeTargetReadbacks(uint32_t frameSlot);
+    void recordTargetReadbacks(VkCommandBuffer cmd, uint32_t frameSlot);
     bool mRecordingOffscreen = false;   // recordDraws: which draws to lay down
     void openOffRun(uint32_t tex, bool clearColor, const float* clear, bool clearDepth);
     void closeOffRun();

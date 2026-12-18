@@ -3197,11 +3197,102 @@ void LLRenderVK::setMinimumAlpha(float a)
     mMinAlpha = a;
 }
 
+void LLRenderVK::requestTargetReadback(uint32_t texId, TargetReadbackFn done)
+{
+    if (!done) return;
+    TargetReadback rb;
+    rb.tex = texId;
+    rb.done = std::move(done);
+    mTargetReadbacks.push_back(std::move(rb));
+}
+
+void LLRenderVK::completeTargetReadbacks(uint32_t frameSlot)
+{
+    // A readback recorded on this slot has retired: this slot's fence was waited
+    // before its command buffer is recorded again.
+    for (auto it = mTargetReadbacks.begin(); it != mTargetReadbacks.end();)
+    {
+        if (!it->recorded || it->slot != frameSlot) { ++it; continue; }
+        std::vector<uint8_t> rgba;
+        if (it->host.mapped)
+        {
+            const uint8_t* p = static_cast<const uint8_t*>(it->host.mapped);
+            rgba.assign(p, p + (size_t)it->w * it->h * 4);
+        }
+        mCtx->destroyBuffer(it->host);
+        TargetReadbackFn done = std::move(it->done);
+        const uint32_t w = it->w, h = it->h;
+        it = mTargetReadbacks.erase(it);
+        done(std::move(rgba), w, h);
+    }
+}
+
+void LLRenderVK::recordTargetReadbacks(VkCommandBuffer cmd, uint32_t frameSlot)
+{
+    for (auto it = mTargetReadbacks.begin(); it != mTargetReadbacks.end();)
+    {
+        if (it->recorded) { ++it; continue; }
+        auto rt = mRenderTargets.find(it->tex);
+        const bool gone = rt == mRenderTargets.end() || it->tex >= mTextures.size()
+                          || !mTextures[it->tex].image.image || mTextures[it->tex].pendingFree;
+        if (gone)
+        {
+            TargetReadbackFn done = std::move(it->done);
+            it = mTargetReadbacks.erase(it);
+            done(std::vector<uint8_t>(), 0, 0);
+            continue;
+        }
+        if (!rt->second.ready) { ++it; continue; }   // not drawn yet: try next frame
+        VkTexture& t = mTextures[it->tex];
+        const uint32_t w = t.image.extent.width, h = t.image.extent.height;
+        {
+            VkMemScope memcat(VKMEM_READBACK);
+            it->host = mCtx->createBuffer((VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        }
+        if (!it->host.buffer) { ++it; continue; }
+        VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+        b.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        b.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        b.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        b.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT;
+        b.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        b.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        b.image = t.image.image;
+        b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        VkDependencyInfo d0{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        d0.imageMemoryBarrierCount = 1; d0.pImageMemoryBarriers = &b;
+        vkCmdPipelineBarrier2(cmd, &d0);
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {w, h, 1};
+        vkCmdCopyImageToBuffer(cmd, t.image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, it->host.buffer, 1, &region);
+        VkImageMemoryBarrier2 a = b;
+        a.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT; a.srcAccessMask = 0;
+        a.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                         VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        a.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT;
+        a.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        a.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkBufferMemoryBarrier2 hb{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
+        hb.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT; hb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        hb.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT; hb.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        hb.buffer = it->host.buffer; hb.size = VK_WHOLE_SIZE;
+        VkDependencyInfo d1{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        d1.imageMemoryBarrierCount = 1; d1.pImageMemoryBarriers = &a;
+        d1.bufferMemoryBarrierCount = 1; d1.pBufferMemoryBarriers = &hb;
+        vkCmdPipelineBarrier2(cmd, &d1);
+        it->w = w; it->h = h; it->slot = frameSlot; it->recorded = true;
+        ++it;
+    }
+}
+
 void LLRenderVK::recordOffscreen(VkCommandBuffer cmd, uint32_t frameSlot)
 {
+    completeTargetReadbacks(frameSlot);
     // Close anything left open (unbalanced begin/end: draw what we have).
     while (!mOffStack.empty()) endOffscreen();
-    if (mOffRuns.empty()) return;
+    if (mOffRuns.empty()) { recordTargetReadbacks(cmd, frameSlot); return; }
     flush();
     if (!mFrameVbo) mFrameVbo = uploadFrameVerts(frameSlot);
 
@@ -3299,4 +3390,5 @@ void LLRenderVK::recordOffscreen(VkCommandBuffer cmd, uint32_t frameSlot)
     }
     mRecordingOffscreen = false;
     mOffRuns.clear();
+    recordTargetReadbacks(cmd, frameSlot);
 }

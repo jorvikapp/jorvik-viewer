@@ -224,6 +224,13 @@ bool LLViewerDynamicTexture::renderVK(bool clear_depth)
     return result;
 }
 
+bool LLViewerDynamicTexture::requestVKReadback(std::function<void(std::vector<U8>&& rgba, U32 w, U32 h)> done)
+{
+    if (!mVKTarget || !done) return false;
+    LLRenderVKBackend::readTarget(mVKTarget, std::move(done));
+    return true;
+}
+
 void LLViewerDynamicTexture::releaseVKTarget()
 {
     if (mVKTarget)

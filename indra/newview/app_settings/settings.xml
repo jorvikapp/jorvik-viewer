@@ -10469,6 +10469,28 @@ newui:upload</string></map>
     <key>Value</key>
     <integer>0</integer>
   </map>
+  <key>JorvikLocalBakeUpload</key>
+  <map>
+    <key>Comment</key>
+    <string>OpenSim (regions without server-side baking): bake the avatar here and upload the bakes before announcing them. Off: announce the outfit straight away and let the grid bake it (Neverworld does).</string>
+    <key>Persist</key>
+    <integer>1</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <boolean>0</boolean>
+  </map>
+  <key>JorvikDumpLocalBakes</key>
+  <map>
+    <key>Comment</key>
+    <string>Debug (OpenSim local baking): save each finished local avatar bake to the logs folder as bake_&lt;region&gt;.png, read back from the GPU.</string>
+    <key>Persist</key>
+    <integer>0</integer>
+    <key>Type</key>
+    <string>Boolean</string>
+    <key>Value</key>
+    <boolean>0</boolean>
+  </map>
   <key>SLClassicIcons</key>
   <map>
     <key>Comment</key>
@@ -10478,7 +10500,7 @@ newui:upload</string></map>
     <key>Type</key>
     <string>Boolean</string>
     <key>Value</key>
-    <boolean>0</boolean>
+    <boolean>1</boolean>
   </map>
   <key>PrimTextFadeDistance</key>
   <map>

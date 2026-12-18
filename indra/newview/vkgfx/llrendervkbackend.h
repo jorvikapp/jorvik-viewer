@@ -13,6 +13,8 @@
 #ifndef LL_LLRENDERVKBACKEND_H
 #define LL_LLRENDERVKBACKEND_H
 
+#include <functional>
+#include <vector>
 #include "llrenderbackend.h"
 #include "llvktextureprepservice.h"
 
@@ -106,6 +108,10 @@ public:
     // clear_rgba == nullptr keeps the previous contents.
     static bool beginTarget(U32 target, const F32* clear_rgba, bool clear_depth);
     static void endTarget();
+    // #OpenSim local baking: copy `target` to host memory once a frame has drawn it;
+    // `done` runs later on the frame-recording path with RGBA8 rows bottom-up (as
+    // glReadPixels), or with an empty vector if the target went away.
+    static void readTarget(U32 target, std::function<void(std::vector<U8>&& rgba, U32 w, U32 h)> done);
     static bool inTarget();
     // #1469: binds inside target segments that drew white because their image was still on its
     // way (imagePendingGL). take() returns the count since the last take() and clears it; add()

@@ -84,6 +84,10 @@ namespace
         {
             if (!emissive)
             {
+                // No detail texture (yet): paint the white fallback. The raw image may not
+                // exist yet (a region that has just come into view): create it first, or
+                // the fallback resized a null image and crashed.
+                if (!raw_image) raw_image = new LLImageRaw();
                 prepare_fallback_image(raw_image);
             }
             else

@@ -27,6 +27,8 @@
 #ifndef LL_LLDYNAMICTEXTURE_H
 #define LL_LLDYNAMICTEXTURE_H
 
+#include <functional>
+#include <vector>
 #include "llcamera.h"
 #include "llgl.h"
 #include "llcoord.h"
@@ -87,6 +89,9 @@ public:
     // the visual-param hints trigger from inside their own render: segments nest).
     bool renderVK(bool clear_depth = true);
     bool hasVKTarget() const { return mVKTarget != 0; }
+    // #OpenSim local baking: read this texture's GPU target back (see
+    // LLRenderVKBackend::readTarget). False when there is no target to read.
+    bool requestVKReadback(std::function<void(std::vector<U8>&& rgba, U32 w, U32 h)> done);
     // Release the backing GPU render target while keeping this dynamic texture
     // registered as unrendered (target 0) so consumers never fetch its UUID as an
     // asset; the next renderVK() recreates mVKTarget on demand.

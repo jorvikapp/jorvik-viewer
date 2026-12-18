@@ -740,6 +740,15 @@ void LLRenderVKBackend::endTarget()
 }
 
 // static
+void LLRenderVKBackend::readTarget(U32 target, std::function<void(std::vector<U8>&& rgba, U32 w, U32 h)> done)
+{
+    if (!done) return;
+    if (!target || !gVK.isInitialized()) { done(std::vector<U8>(), 0, 0); return; }
+    gVK.requestTargetReadback(target, [done](std::vector<uint8_t>&& rgba, uint32_t w, uint32_t h)
+                              { done(std::move(rgba), w, h); });
+}
+
+// static
 void LLRenderVKBackend::clearTargetDepth()
 {
     if (gVK.isInitialized()) gVK.clearOffscreenDepth();

@@ -10867,7 +10867,11 @@ void LLVOAvatar::processAvatarAppearance( LLMessageSystem* mesgsys )
             " (highest seen #" << mLastUpdateReceivedCOFVersion <<
             ") (AISCOF=#" << aisCOFVersion << ")" << LL_ENDL;
 
-        if (mLastUpdateReceivedCOFVersion >= thisAppearanceVersion)
+        // #OpenSim: grids without server-side baking send no COF version (-1), so
+        // every self appearance message looked stale and was dropped, including the
+        // one that carries our uploaded bakes (Firestorm skips this check there too).
+        const bool legacy_bakes = getRegion() && getRegion()->getCentralBakeVersion() == 0;
+        if (!legacy_bakes && mLastUpdateReceivedCOFVersion >= thisAppearanceVersion)
         {
             LL_WARNS("Avatar") << "Stale appearance received #" << thisAppearanceVersion <<
                 " attempt to roll back from #" << mLastUpdateReceivedCOFVersion <<

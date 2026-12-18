@@ -1030,6 +1030,7 @@ set(viewer_SOURCE_FILES
     llviewerstats.cpp
     llviewerstatsrecorder.cpp
     llviewertexlayer.cpp
+    jvlocalbake.cpp
     llviewertexteditor.cpp
     llviewertexture.cpp
     llviewertextureanim.cpp
@@ -2109,6 +2110,7 @@ set(viewer_HEADER_FILES
     llviewerstats.h
     llviewerstatsrecorder.h
     llviewertexlayer.h
+    jvlocalbake.h
     llviewertexteditor.h
     llviewertexture.h
     llviewertextureanim.h

@@ -27,9 +27,12 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llviewertexlayer.h"
+#include "jvlocalbake.h"
 
 #include "llagent.h"
 #include "llimagej2c.h"
+#include "llimagepng.h"
+#include "lldir.h"
 #include "llnotificationsutil.h"
 #include "llviewerregion.h"
 #include "llrender.h"
@@ -247,6 +250,35 @@ void LLViewerTexLayerSetBuffer::doUpdate()
     }
 
     restartUpdateTimer();
+
+    // #OpenSim local baking: hand the final composite to the uploader.
+    if (highest_lod)
+    {
+        JVLocalBake::onCompositeFinal(this, layer_set);
+    }
+
+    // #OpenSim local baking, step 1 (debug): JorvikDumpLocalBakes saves each finished
+    // (highest-detail) composite to the logs folder as bake_<region>.png, read back
+    // from its GPU target, to check the readback before bakes are uploaded.
+    if (highest_lod && gSavedSettings.getBOOL("JorvikDumpLocalBakes"))
+    {
+        const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_LOGS,
+            "bake_" + layer_set->getBodyRegionName() + ".png");
+        requestVKReadback([path](std::vector<U8>&& rgba, U32 w, U32 h)
+        {
+            if (rgba.empty() || !w || !h)
+            {
+                LL_WARNS("Avatar") << "Local bake readback failed for " << path << LL_ENDL;
+                return;
+            }
+            LLPointer<LLImageRaw> raw = new LLImageRaw(rgba.data(), (U16)w, (U16)h, 4);
+            LLPointer<LLImagePNG> png = new LLImagePNG;
+            if (png->encode(raw, 0.f) && png->save(path))
+                LL_INFOS("Avatar") << "Saved local bake " << path << " (" << w << "x" << h << ")" << LL_ENDL;
+            else
+                LL_WARNS("Avatar") << "Could not save local bake " << path << LL_ENDL;
+        });
+    }
 
     // need to switch to using this layerset if this is the first update
     // after getting the lowest LOD

@@ -43,6 +43,8 @@
 #include "llvoavatar.h"
 #include "llvoavatarself.h"
 #include "llviewercontrol.h"
+#include "llviewerinventory.h"
+#include "message.h"
 
 ///----------------------------------------------------------------------------
 /// Classes for AISv3 support.
@@ -70,6 +72,168 @@ SLAISOutcome AISAPI::sCallbackOutcome = SLAISOutcome::Unknown;
 
 //-------------------------------------------------------------------------
 /*static*/
+namespace
+{
+// #OpenSim: OpenSim grids have no InventoryAPIv3 capability. Instead of refusing
+// every inventory write there (outfit changes, COF links, deletes), send the
+// older UDP inventory messages those grids still understand, the way viewers
+// did before AIS. Only once the region's capabilities have arrived and the cap
+// is really absent; while they are pending, AIS commands still wait for it.
+bool legacy_inventory_only()
+{
+    const LLViewerRegion* region = gAgent.getRegion();
+    return region && !gDisconnected && gMessageSystem && region->capabilitiesReceived()
+        && !region->isCapabilityAvailable("InventoryAPIv3");
+}
+
+void legacy_agent_block(LLMessageSystem* msg)
+{
+    msg->nextBlockFast(_PREHASH_AgentData);
+    msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+}
+
+// Several links sent as one AIS-style command: the completion runs once per new
+// link (as AIS's "_created_items" does), or once with the target when
+// once_with is set (a slam), after the last link has arrived.
+struct LegacyLinkBatch
+{
+    AISAPI::completion_t callback;
+    LLUUID once_with;
+    size_t remaining = 0;
+};
+
+class LegacyLinkCallback : public LLInventoryCallback
+{
+public:
+    explicit LegacyLinkCallback(std::shared_ptr<LegacyLinkBatch> batch) : mBatch(std::move(batch)) {}
+    void fire(const LLUUID& id) override
+    {
+        if (!mBatch) return;
+        if (mBatch->once_with.isNull())
+        {
+            if (mBatch->callback) mBatch->callback(id);
+        }
+        else if (mBatch->remaining && --mBatch->remaining == 0 && mBatch->callback)
+        {
+            mBatch->callback(mBatch->once_with);
+        }
+    }
+private:
+    std::shared_ptr<LegacyLinkBatch> mBatch;
+};
+
+LLAdmission legacy_create_links(const LLUUID& parent_id, const LLSD& new_inventory,
+                                const AISAPI::completion_t& callback, const LLUUID& once_with = LLUUID::null)
+{
+    if (!new_inventory.isMap() || !new_inventory.has("links") || new_inventory.size() != 1)
+    {
+        LL_WARNS("Inventory") << "No InventoryAPIv3 on this grid: only links can be created over UDP" << LL_ENDL;
+        return LLAdmission::refused(LLAdmission::Code::Unsupported);
+    }
+    const LLSD& links = new_inventory["links"];
+    auto batch = std::make_shared<LegacyLinkBatch>();
+    batch->callback = callback;
+    batch->once_with = once_with;
+    batch->remaining = links.size();
+    if (links.size() == 0)
+    {
+        if (callback) callback(once_with.notNull() ? once_with : parent_id);
+        return LLAdmission::admitted();
+    }
+    LLMessageSystem* msg = gMessageSystem;
+    for (LLSD::array_const_iterator it = links.beginArray(); it != links.endArray(); ++it)
+    {
+        const LLSD& link = *it;
+        const U32 callback_id = callback ? gInventoryCallbacks.registerCB(new LegacyLinkCallback(batch)) : 0;
+        msg->newMessageFast(_PREHASH_LinkInventoryItem);
+        legacy_agent_block(msg);
+        msg->nextBlockFast(_PREHASH_InventoryBlock);
+        msg->addU32Fast(_PREHASH_CallbackID, callback_id);
+        msg->addUUIDFast(_PREHASH_FolderID, parent_id);
+        msg->addUUIDFast(_PREHASH_TransactionID, LLUUID::null);
+        msg->addUUIDFast(_PREHASH_OldItemID, link["linked_id"].asUUID());
+        msg->addS8Fast(_PREHASH_Type, (S8)link["type"].asInteger());
+        msg->addS8Fast(_PREHASH_InvType, (S8)link["inv_type"].asInteger());
+        msg->addStringFast(_PREHASH_Name, link["name"].asString());
+        msg->addStringFast(_PREHASH_Description, link["desc"].asString());
+        gAgent.sendReliableMessage();
+    }
+    return LLAdmission::admitted();
+}
+
+void legacy_send_remove_item(const LLUUID& item_id)
+{
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_RemoveInventoryItem);
+    legacy_agent_block(msg);
+    msg->nextBlockFast(_PREHASH_InventoryData);
+    msg->addUUIDFast(_PREHASH_ItemID, item_id);
+    gAgent.sendReliableMessage();
+    gInventory.onObjectDeletedFromServer(item_id);
+}
+
+LLAdmission legacy_slam_folder(const LLUUID& folder_id, const LLSD& new_inventory, const AISAPI::completion_t& callback)
+{
+    // AIS replaces the folder's links with the new set: remove the old links, then link anew.
+    LLInventoryModel::cat_array_t* cats = nullptr;
+    LLInventoryModel::item_array_t* items = nullptr;
+    gInventory.getDirectDescendentsOf(folder_id, cats, items);
+    if (items)
+    {
+        uuid_vec_t old_links;
+        for (const auto& item : *items)
+            if (item && item->getIsLinkType()) old_links.push_back(item->getUUID());
+        for (const LLUUID& id : old_links) legacy_send_remove_item(id);
+    }
+    return legacy_create_links(folder_id, new_inventory, callback, folder_id);
+}
+
+LLAdmission legacy_update_category(const LLUUID& cat_id, const LLSD& updates, const AISAPI::completion_t& callback)
+{
+    LLViewerInventoryCategory* cat = gInventory.getCategory(cat_id);
+    if (!cat) return LLAdmission::refused(LLAdmission::Code::Unavailable);
+    LLPointer<LLViewerInventoryCategory> updated = new LLViewerInventoryCategory(cat);
+    if (updates.has("name")) updated->rename(updates["name"].asString());
+    gInventory.updateCategory(updated);
+
+    // Only name / type / parent travel over UDP (no thumbnails or favourites there).
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_UpdateInventoryFolder);
+    legacy_agent_block(msg);
+    msg->nextBlockFast(_PREHASH_FolderData);
+    msg->addUUIDFast(_PREHASH_FolderID, cat_id);
+    msg->addUUIDFast(_PREHASH_ParentID, updated->getParentUUID());
+    msg->addS8Fast(_PREHASH_Type, (S8)updated->getPreferredType());
+    msg->addStringFast(_PREHASH_Name, updated->getName());
+    gAgent.sendReliableMessage();
+    if (callback) callback(cat_id);
+    return LLAdmission::admitted(cat_id);
+}
+
+LLAdmission legacy_update_item(const LLUUID& item_id, const LLSD& updates, const AISAPI::completion_t& callback)
+{
+    LLViewerInventoryItem* item = gInventory.getItem(item_id);
+    if (!item) return LLAdmission::refused(LLAdmission::Code::Unavailable);
+    LLPointer<LLViewerInventoryItem> updated = new LLViewerInventoryItem(item);
+    updated->fromLLSD(updates, false);
+    gInventory.updateItem(updated);
+
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_UpdateInventoryItem);
+    msg->nextBlockFast(_PREHASH_AgentData);
+    msg->addUUIDFast(_PREHASH_AgentID, gAgent.getID());
+    msg->addUUIDFast(_PREHASH_SessionID, gAgent.getSessionID());
+    msg->addUUIDFast(_PREHASH_TransactionID, LLUUID::null);
+    msg->nextBlockFast(_PREHASH_InventoryData);
+    msg->addU32Fast(_PREHASH_CallbackID, 0);
+    updated->packMessage(msg);
+    gAgent.sendReliableMessage();
+    if (callback) callback(item_id);
+    return LLAdmission::admitted(item_id);
+}
+} // namespace
+
 bool AISAPI::isAvailable()
 {
     if (gAgent.getRegion())
@@ -161,6 +325,10 @@ LLAdmission AISAPI::CreateInventory(const LLUUID& parentId, const LLSD& newInven
     std::string cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            return legacy_create_links(parentId, newInventory, callback);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
 
@@ -213,6 +381,10 @@ LLAdmission AISAPI::SlamFolder(const LLUUID& folderId, const LLSD& newInventory,
     std::string cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            return legacy_slam_folder(folderId, newInventory, callback);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
 
@@ -254,6 +426,18 @@ LLAdmission AISAPI::RemoveCategory(const LLUUID &categoryId, const completion_t&
     cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            LLMessageSystem* msg = gMessageSystem;
+            msg->newMessageFast(_PREHASH_RemoveInventoryFolder);
+            legacy_agent_block(msg);
+            msg->nextBlockFast(_PREHASH_FolderData);
+            msg->addUUIDFast(_PREHASH_FolderID, categoryId);
+            gAgent.sendReliableMessage();
+            gInventory.onObjectDeletedFromServer(categoryId);
+            if (callback) callback(categoryId);
+            return LLAdmission::admitted(categoryId);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
 
@@ -293,6 +477,12 @@ LLAdmission AISAPI::RemoveItem(const LLUUID &itemId, const completion_t& callbac
     cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            legacy_send_remove_item(itemId);
+            if (callback) callback(itemId);
+            return LLAdmission::admitted(itemId);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
 
@@ -381,6 +571,18 @@ LLAdmission AISAPI::PurgeDescendents(const LLUUID &categoryId, const completion_
     cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            LLMessageSystem* msg = gMessageSystem;
+            msg->newMessageFast(_PREHASH_PurgeInventoryDescendents);
+            legacy_agent_block(msg);
+            msg->nextBlockFast(_PREHASH_InventoryData);
+            msg->addUUIDFast(_PREHASH_FolderID, categoryId);
+            gAgent.sendReliableMessage();
+            gInventory.onDescendentsPurgedFromServer(categoryId);
+            if (callback) callback(categoryId);
+            return LLAdmission::admitted(categoryId);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
 
@@ -421,6 +623,10 @@ LLAdmission AISAPI::UpdateCategory(const LLUUID &categoryId, const LLSD &updates
     cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            return legacy_update_category(categoryId, updates, callback);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
     std::string url = cap + std::string("/category/") + categoryId.asString();
@@ -459,6 +665,10 @@ LLAdmission AISAPI::UpdateItem(const LLUUID &itemId, const LLSD &updates, const 
     cap = getInvCap();
     if (cap.empty())
     {
+        if (legacy_inventory_only())
+        {
+            return legacy_update_item(itemId, updates, callback);
+        }
         return LLAdmission::refused(LLAdmission::Code::Unavailable);
     }
     std::string url = cap + std::string("/item/") + itemId.asString();
