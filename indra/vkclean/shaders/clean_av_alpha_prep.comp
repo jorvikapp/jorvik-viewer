@@ -1,0 +1,497 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// vkclean -- Static-avatar & avatar-depth alpha list preparer (LLCleanRendererVK).
+//
+// Runs in parallel with clean_alpha_cull_split.comp (disjoint outputs, shared barriers) on 6 workgroups:
+//   WG 0 (pre)  / WG 1 (post): Hi-Z cull + dead-draw filter mStaticAvAlphaCmd in exact B2F order,
+//       emitting:
+//         - out_static_av[(0 + side) * smallCap ..) : all surviving B2F draws (Pass 2 BACK / fallback)
+//         - out_static_av[(2 + side) * smallCap ..) : 2S-only surviving B2F draws (Pass 1 FRONT)
+//   WG 2 (pre)  / WG 3 (post): Hi-Z cull + av-depth filter mStaticAvAlphaCmd in exact F2B order,
+//       emitting:
+//         - out_static_av[(4 + side) * smallCap ..) : F2B 1S filtered draws for g_av_alpha_depth
+//         - out_static_av[(6 + side) * smallCap ..) : F2B 2S filtered draws for g_av_alpha_depth
+//   WG 4 (pre)  / WG 5 (post): av-depth filter finalized post-occl2 rigged lists (cmd_pre_r / cmd_post_r)
+//       in exact F2B order (dropping world flexis, avatarGlass, maxA < avThresh, REZFX_DYING, gbufOpaque),
+//       emitting:
+//         - out_rig_av[(0 + side) * cap ..) : F2B 1S filtered rigged draws for g_av_alpha_depth
+//         - out_rig_av[(2 + side) * cap ..) : F2B 2S filtered rigged draws for g_av_alpha_depth
+//
+// OutCounts layout (16 uints):
+//   [0..1]  : static_av B2F all counts (pre, post)
+//   [2..3]  : static_av B2F 2S-only counts (pre, post)
+//   [4..5]  : static_av F2B 1S av-depth counts (pre, post)
+//   [6..7]  : static_av F2B 2S av-depth counts (pre, post)
+//   [8..9]  : rigged F2B 1S av-depth counts (pre, post)
+//   [10..11]: rigged F2B 2S av-depth counts (pre, post)
+// Shared memory: 256 * 4 = 1024 B. Push constants: 96 B.
+layout(local_size_x = 256) in;
+
+#include "clean_joint_table.glsl"  // AvatarJoints / jointWorld()
+
+struct DrawCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+struct Instance {
+    mat4 model_matrix;
+    vec4 aabb_min;
+    vec4 aabb_max;
+    vec4 tint;
+    mat4 uv_matrix;
+    uint lod_group_id;
+    uint material_id;
+    uint flags;
+    uint skin_id;
+    vec4 spin_axis;
+    vec4 spin_pivot;
+};
+
+struct Material {
+    uvec2 base_color_handle;
+    uvec2 normal_handle;
+    uvec2 mr_handle;
+    uvec2 emissive_handle;
+    vec4  base_color_factor;
+    vec4  emissive_factor;
+    vec4  spec_color_gloss;
+    float metallic_factor;
+    float roughness_factor;
+    float alpha_cutoff;
+    uint  flags;
+};
+
+struct SlotInfo {
+    uint first_index;
+    uint index_count;
+    int  base_vertex;
+    uint has_weights;
+    uint vert_count;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
+};
+
+struct LodGroup { uint slot[4]; };
+
+layout(std430, binding = 0)  readonly  buffer Instances     { Instance instances[]; };
+layout(std430, binding = 1)  readonly  buffer Materials     { Material materials[]; };
+layout(std430, binding = 2)  readonly  buffer Slots         { SlotInfo slots[]; };
+layout(std430, binding = 3)  readonly  buffer LodGroups     { LodGroup lod_groups[]; };
+layout(std430, binding = 4)  readonly  buffer AvJoints      { AvatarJoints av_joints[]; };
+layout(std430, binding = 5)  readonly  buffer Counters      { uint counters[]; };
+layout(std430, binding = 6)  readonly  buffer InStaticAv    { DrawCmd in_static_av[]; };
+layout(std430, binding = 7)  readonly  buffer InRigPre      { DrawCmd in_rig_pre[]; };
+layout(std430, binding = 8)  readonly  buffer InRigPost     { DrawCmd in_rig_post[]; };
+layout(std430, binding = 9)  writeonly buffer OutStaticAv   { DrawCmd out_static_av[]; };
+layout(std430, binding = 10) writeonly buffer OutRigAvDepth { DrawCmd out_rig_av[]; };
+layout(std430, binding = 11) writeonly buffer OutCounts     { uint out_counts[]; };
+layout(binding = 12) uniform sampler2DArray u_hiz;
+
+layout(push_constant) uniform Push {
+    mat4  u_view_proj;     // main view world (agent-space) view-projection
+    vec4  u_hiz;           // .xy depth size (px), .z Hi-Z mips (0 = off), .w av_depth_thresh (<= 0 = skip)
+    uint  u_cap;           // mBucketCap (stride for OutRigAvDepth)
+    uint  u_small_cap;     // mSmallListCap (stride for InStaticAv / OutStaticAv)
+    uint  u_flags;         // bit 0: blend_gbuf, bit 1: hl_alpha, bit 2: do_static_av, bit 3: do_rig_av_depth, bit 4: has_joints
+    uint  u_pad;
+} pc;                      // 96 B
+
+const uint AVPREP_BLEND_GBUF   = 1u;
+const uint AVPREP_HL_ALPHA     = 2u;
+const uint AVPREP_DO_STATIC_AV = 4u;
+const uint AVPREP_DO_RIG_AV    = 8u;
+const uint AVPREP_HAS_JOINTS   = 16u;
+
+const uint STATIC_AV_PRE_SLOT  = 19u;
+const uint STATIC_AV_POST_SLOT = 20u;
+
+const uint MAT_NO_OPAQUE_ALPHA = 0x01000000u; // bit 24: maxAlpha < 252
+const uint MAT_ALPHA_ALL_255   = 0x02000000u; // bit 25: minAlpha == 255
+const uint MAT_ALPHA_MIN_128   = 0x04000000u; // bit 26: minAlpha >= 128 (BC-safe)
+const uint MAT_ALPHA_MAX_LT128 = 0x08000000u; // bit 27: maxAlpha < 128 (BC-safe)
+const uint MAT_ALPHA_ALL_ZERO  = 0x10000000u; // bit 28: maxAlpha == 0
+
+const float kAvatarGlassRough = 0.2;
+
+bool avatarDepthFace(uint flags)
+{
+    return (flags & 8u) == 0u && ((((flags & 1u) != 0u) && (flags & 524288u) == 0u) || (flags & 512u) != 0u);
+}
+
+bool avatarGlass(uint matFlags, float roughFactor)
+{
+    return (matFlags & 64u) != 0u && roughFactor < kAvatarGlassRough;
+}
+
+bool alphaDoubleSided(uint flags)
+{
+    if ((flags & (256u | 8u)) != 0u) return true;
+    if ((flags & 1u) == 0u)
+    {
+        if ((flags & 0x00400000u) != 0u && (flags & 0xFF800000u) != 0u) return true;
+        if ((flags & 0xC0400000u) == 0xC0000000u) return true;
+    }
+    return false;
+}
+
+float matMinTexA(uint mflags)
+{
+    if ((mflags & 1u) == 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_ALL_255) != 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_MIN_128) != 0u) return 128.0 / 255.0;
+    return 0.0;
+}
+
+float matMaxTexA(uint mflags)
+{
+    if ((mflags & 1u) == 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_ALL_ZERO) != 0u) return 0.0;
+    if ((mflags & MAT_ALPHA_MAX_LT128) != 0u) return 127.0 / 255.0;
+    if ((mflags & MAT_NO_OPAQUE_ALPHA) != 0u) return 251.0 / 255.0;
+    return 1.0;
+}
+
+// Conservative world AABB + Hi-Z test matching clean_occl2.comp for worn-rigid attachments.
+bool worldAABB(uint id, mat4 mm, float margin, bool requireNonEmpty, out vec3 wmin, out vec3 wmax)
+{
+    vec3 lo = instances[id].aabb_min.xyz;
+    vec3 hi = instances[id].aabb_max.xyz;
+    if (any(isnan(lo)) || any(isinf(lo)) || any(isnan(hi)) || any(isinf(hi))) return false;
+    const uint gid = instances[id].lod_group_id;
+    if (gid < uint(lod_groups.length()))
+    {
+        for (uint L = 0u; L < 4u; ++L)
+        {
+            const uint sl = lod_groups[gid].slot[L];
+            if (sl >= uint(slots.length())) continue;
+            const SlotInfo si = slots[sl];
+            if (si.index_count == 0u || (si._pad0 | si._pad1 | si._pad2) == 0u) continue;
+            const vec2 a = unpackHalf2x16(si._pad0), b = unpackHalf2x16(si._pad1), d = unpackHalf2x16(si._pad2);
+            lo = min(lo, vec3(a.x, a.y, b.x));
+            hi = max(hi, vec3(b.y, d.x, d.y));
+        }
+    }
+    if (requireNonEmpty && (any(greaterThan(lo, hi)) || !(dot(hi - lo, hi - lo) > 0.0)))
+        return false;
+    wmin = vec3(1e30);
+    wmax = vec3(-1e30);
+    for (int i = 0; i < 8; ++i)
+    {
+        const vec3 c = vec3((i & 1) != 0 ? hi.x : lo.x,
+                            (i & 2) != 0 ? hi.y : lo.y,
+                            (i & 4) != 0 ? hi.z : lo.z);
+        const vec3 w = (mm * vec4(c, 1.0)).xyz;
+        wmin = min(wmin, w);
+        wmax = max(wmax, w);
+    }
+    wmin = min(wmin, mm[3].xyz) - vec3(margin);
+    wmax = max(wmax, mm[3].xyz) + vec3(margin);
+    return !(any(isnan(wmin)) || any(isinf(wmin)) || any(isnan(wmax)) || any(isinf(wmax)));
+}
+
+bool occludedStaticAv(uint id, Instance inst)
+{
+    if (!(pc.u_hiz.z > 0.5)) return false;
+    const uint f = inst.flags;
+    // Never cull rigged (1), HUD (8), unknown bounds (128), water (2048), own avatar (8192),
+    // invisiprim (65536), or active RezFX (bits 22..31).
+    if ((f & (1u | 8u | 128u | 2048u | 8192u | 65536u | 0xFFC00000u)) != 0u) return false;
+    if (dot(inst.spin_axis.xyz, inst.spin_axis.xyz) > 0.0) return false;
+    mat4 mm = inst.model_matrix;
+    for (int c = 0; c < 4; ++c)
+        if (any(isnan(mm[c])) || any(isinf(mm[c]))) return false;
+    const bool wornRigid = (f & 512u) != 0u;
+    if (wornRigid)
+    {
+        if ((pc.u_flags & AVPREP_HAS_JOINTS) == 0u) return false;
+        const uint skinId = inst.skin_id;
+        if (skinId == 0xFFFFFFFFu || skinId >= uint(av_joints.length())) return false;
+        const uint bone = min(uint(max(inst.aabb_max.w, 0.0) + 0.5), 215u);
+        const mat4 J = jointWorld(av_joints[skinId].world[bone]);
+        for (int c = 0; c < 4; ++c)
+            if (any(isnan(J[c])) || any(isinf(J[c]))) return false;
+        if (!(dot(J[0].xyz, J[0].xyz) + dot(J[1].xyz, J[1].xyz) + dot(J[2].xyz, J[2].xyz) > 1e-8)) return false;
+        mm = J * mm;
+        for (int c = 0; c < 4; ++c)
+            if (any(isnan(mm[c])) || any(isinf(mm[c]))) return false;
+    }
+    vec3 wmin, wmax;
+    if (!worldAABB(id, mm, wornRigid ? 0.05 : 1.0, wornRigid, wmin, wmax)) return false;
+
+    vec2 smin = vec2(1e30), smax = vec2(-1e30);
+    float znear = -1e30;
+    for (int i = 0; i < 8; ++i)
+    {
+        const vec3 c = vec3((i & 1) != 0 ? wmax.x : wmin.x,
+                            (i & 2) != 0 ? wmax.y : wmin.y,
+                            (i & 4) != 0 ? wmax.z : wmin.z);
+        const vec4 p = pc.u_view_proj * vec4(c, 1.0);
+        if (p.w <= 1e-3) return false;
+        const vec3 ndc = p.xyz / p.w;
+        smin = min(smin, ndc.xy);
+        smax = max(smax, ndc.xy);
+        znear = max(znear, ndc.z);
+    }
+    if (znear >= 1.0) return false;
+    if (smax.x < -1.0 || smax.y < -1.0 || smin.x > 1.0 || smin.y > 1.0) return false;
+
+    const vec2 size = pc.u_hiz.xy;
+    const vec2 pmin = clamp((smin * 0.5 + 0.5) * size, vec2(0.0), size - 1.0);
+    const vec2 pmax = clamp((smax * 0.5 + 0.5) * size, vec2(0.0), size - 1.0);
+    const float ext = max(pmax.x - pmin.x, pmax.y - pmin.y) + 1.0;
+    const int levels = int(pc.u_hiz.z);
+    const int L = clamp(int(ceil(log2(max(ext, 1.0)))) - 1, 0, levels - 1);
+    const ivec2 lsize = textureSize(u_hiz, L).xy;
+    const float scale = 1.0 / float(1 << (L + 1));
+    const ivec2 t0 = clamp(ivec2(floor(pmin * scale)) - 1, ivec2(0), lsize - 1);
+    const ivec2 t1 = clamp(ivec2(floor(pmax * scale)) + 1, ivec2(0), lsize - 1);
+    float far_depth = 1.0;
+    for (int y = t0.y; y <= t1.y; ++y)
+        for (int x = t0.x; x <= t1.x; ++x)
+            far_depth = min(far_depth, texelFetch(u_hiz, ivec3(x, y, 0), L).r);
+    return znear < far_depth;
+}
+
+shared uint s_scan[256];
+
+void main()
+{
+    const uint wg = gl_WorkGroupID.x;
+    if (wg >= 6u) return;
+    const uint lid = gl_LocalInvocationID.x;
+    const bool blend_gbuf = (pc.u_flags & AVPREP_BLEND_GBUF) != 0u;
+    const bool hl_alpha   = (pc.u_flags & AVPREP_HL_ALPHA) != 0u;
+    const bool do_stat_av = (pc.u_flags & AVPREP_DO_STATIC_AV) != 0u;
+    const bool do_rig_av  = (pc.u_flags & AVPREP_DO_RIG_AV) != 0u;
+    const float avThresh  = pc.u_hiz.w;
+    const uint inst_len   = uint(instances.length());
+    const uint mat_len    = uint(materials.length());
+
+    // ---- WG 0 / 1: Static-avatar B2F all + 2S-only Pass 1 lists ----
+    if (wg < 2u)
+    {
+        const uint side = wg;
+        if (!do_stat_av || pc.u_small_cap == 0u)
+        {
+            if (lid == 0u)
+            {
+                out_counts[side]      = 0u;
+                out_counts[2u + side] = 0u;
+            }
+            return;
+        }
+        const uint ctrSlot = side == 0u ? STATIC_AV_PRE_SLOT : STATIC_AV_POST_SLOT;
+        const uint n = min(counters[ctrSlot], pc.u_small_cap);
+        const uint inBase   = side * pc.u_small_cap;
+        const uint outAll   = side * pc.u_small_cap;
+        const uint out2S    = (2u + side) * pc.u_small_cap;
+        uint offAll = 0u, off2S = 0u;
+        for (uint base = 0u; base < n; base += 256u)
+        {
+            const uint idx = base + lid;
+            DrawCmd c;
+            bool keepAll = false;
+            bool keep2S  = false;
+            uint packed  = 0u;
+            if (idx < n)
+            {
+                c = in_static_av[inBase + idx];
+                if (c.instanceCount > 0u)
+                {
+                    if (c.firstInstance >= inst_len)
+                    {
+                        keepAll = true;
+                        keep2S  = true;
+                    }
+                    else
+                    {
+                        const Instance inst = instances[c.firstInstance];
+                        const uint fl = inst.flags;
+                        const bool water = (fl & 2048u) != 0u;
+                        const bool hud   = (fl & 8u) != 0u;
+                        const bool invis = (fl & 65536u) != 0u && !hl_alpha;
+                        if (!water && !hud && !invis && avatarDepthFace(fl))
+                        {
+                            const bool ds = alphaDoubleSided(fl);
+                            bool dead = false;
+                            const uint mid = inst.material_id;
+                            if (mid < mat_len)
+                            {
+                                const Material m = materials[mid];
+                                const bool hasTex  = (m.flags & 1u) != 0u;
+                                const bool notTerr = (fl & 32u) == 0u;
+                                const bool noRez   = (fl >> 23u) == 0u;
+                                const float faceA  = m.base_color_factor.a * inst.tint.a;
+                                const float minA   = faceA * matMinTexA(m.flags);
+                                const float maxA   = faceA * matMaxTexA(m.flags);
+                                const bool cutoffDead = notTerr && !hl_alpha && m.alpha_cutoff >= 0.0
+                                                     && (!hasTex ? !(maxA >= m.alpha_cutoff)
+                                                                 : (maxA <= 0.0 && m.alpha_cutoff > 0.0));
+                                const bool glowing = ((m.flags >> 8u) & 0xFFu) != 0u;
+                                const bool isPbr   = (m.flags & 64u) != 0u;
+                                const bool glareCapable = !isPbr && faceA >= (1.0 / 255.0)
+                                                       && (m.spec_color_gloss.a > 0.0
+                                                           || ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0));
+                                const bool deadTransparent = !hl_alpha && notTerr && (fl & 2u) != 0u
+                                                          && maxA < (1.0 / 255.0) && !glowing && !glareCapable;
+                                const bool gbufOpaque = blend_gbuf && !hl_alpha && notTerr && noRez
+                                                     && (fl & (65536u | 0x00400000u)) == 0u
+                                                     && minA >= 0.995
+                                                     && (m.alpha_cutoff < 0.0 || minA >= m.alpha_cutoff);
+                                dead = cutoffDead || deadTransparent || (!ds && (fl & 2u) != 0u && gbufOpaque);
+                            }
+                            if (!dead && (hl_alpha || !occludedStaticAv(c.firstInstance, inst)))
+                            {
+                                keepAll = true;
+                                keep2S  = ds;
+                            }
+                        }
+                    }
+                    packed = (keepAll ? 1u : 0u) | (keep2S ? 0x10000u : 0u);
+                }
+            }
+            s_scan[lid] = packed;
+            barrier();
+            for (uint step = 1u; step < 256u; step <<= 1u)
+            {
+                const uint a = lid >= step ? s_scan[lid - step] : 0u;
+                barrier();
+                s_scan[lid] += a;
+                barrier();
+            }
+            const uint ex = s_scan[lid] - packed;
+            if (keepAll) out_static_av[outAll + offAll + (ex & 0xFFFFu)] = c;
+            if (keep2S)  out_static_av[out2S  + off2S  + (ex >> 16u)]    = c;
+            const uint tot = s_scan[255];
+            offAll += tot & 0xFFFFu;
+            off2S  += tot >> 16u;
+            barrier();
+        }
+        if (lid == 0u)
+        {
+            out_counts[side]      = offAll;
+            out_counts[2u + side] = off2S;
+        }
+        return;
+    }
+
+    // ---- WG 2 / 3 (static_av) & WG 4 / 5 (rigged): F2B 1S/2S filtered lists for g_av_alpha_depth ----
+    const bool isRig = wg >= 4u;
+    const uint side  = isRig ? (wg - 4u) : (wg - 2u);
+    const uint ctr1S = isRig ? (8u + side) : (4u + side);
+    const uint ctr2S = isRig ? (10u + side) : (6u + side);
+    const bool isActive = !hl_alpha && (avThresh > 0.0)
+                       && (isRig ? (do_rig_av && pc.u_cap > 0u) : (do_stat_av && pc.u_small_cap > 0u));
+    if (!isActive)
+    {
+        if (lid == 0u)
+        {
+            out_counts[ctr1S] = 0u;
+            out_counts[ctr2S] = 0u;
+        }
+        return;
+    }
+    const uint cap     = isRig ? pc.u_cap : pc.u_small_cap;
+    const uint ctrSlot = isRig ? (side == 0u ? 5u : 7u) : (side == 0u ? STATIC_AV_PRE_SLOT : STATIC_AV_POST_SLOT);
+    const uint n       = min(counters[ctrSlot], cap);
+    const uint inBase  = isRig ? 0u : (side * pc.u_small_cap);
+    const uint out1S   = isRig ? (side * pc.u_cap) : ((4u + side) * pc.u_small_cap);
+    const uint out2S   = isRig ? ((2u + side) * pc.u_cap) : ((6u + side) * pc.u_small_cap);
+
+    uint off1 = 0u, off2 = 0u;
+    for (uint base = 0u; base < n; base += 256u)
+    {
+        const uint idx = base + lid;
+        DrawCmd c;
+        bool keep = false;
+        bool ds   = false;
+        uint packed = 0u;
+        if (idx < n)
+        {
+            // Reverse index: B2F input -> F2B output for Early-Z / Hi-Z rejection in g_av_alpha_depth.
+            const uint src = n - 1u - idx;
+            if (isRig) c = (side == 0u) ? in_rig_pre[src] : in_rig_post[src];
+            else       c = in_static_av[inBase + src];
+            if (c.instanceCount > 0u)
+            {
+                if (c.firstInstance >= inst_len)
+                {
+                    keep = true;
+                    ds   = true;
+                }
+                else
+                {
+                    const Instance inst = instances[c.firstInstance];
+                    const uint fl = inst.flags;
+                    // Exact match with clean_prepass_blend.frag (avPre) + blendDepthKeeps:
+                    // drop non-avatar faces (incl. world flexis bit 19), water, HUD, invisiprim, REZFX_DYING.
+                    if (avatarDepthFace(fl) && (fl & (2048u | 65536u | 0x00400000u)) == 0u)
+                    {
+                        ds = (fl & (256u | 8u)) != 0u;
+                        bool drop = false;
+                        const uint mid = inst.material_id;
+                        if (mid < mat_len)
+                        {
+                            const Material m = materials[mid];
+                            const bool notTerr = (fl & 32u) == 0u;
+                            const bool noRez   = (fl >> 23u) == 0u;
+                            const float faceA  = m.base_color_factor.a * inst.tint.a;
+                            const float minA   = faceA * matMinTexA(m.flags);
+                            const float maxA   = faceA * matMaxTexA(m.flags);
+                            // Drop avatarGlass, below avatarDepthThreshold, unscaled cutoffDead, and BlendOpaqueGBuffer opaque draws
+                            // (already copied from mDepth -> mAvDepth by g_av_depth_copy).
+                            if (avatarGlass(m.flags, m.roughness_factor)) drop = true;
+                            else if (notTerr && maxA < avThresh) drop = true;
+                            else if (notTerr && m.alpha_cutoff >= 0.0 && !(maxA >= m.alpha_cutoff)) drop = true;
+                            else if (blend_gbuf && notTerr && noRez && minA >= 0.995
+                                     && (m.alpha_cutoff < 0.0 || minA >= m.alpha_cutoff))
+                                drop = true;
+                        }
+                        if (!drop && (isRig || !occludedStaticAv(c.firstInstance, inst)))
+                            keep = true;
+                    }
+                }
+                if (keep) packed = ds ? 0x10000u : 1u;
+            }
+        }
+        s_scan[lid] = packed;
+        barrier();
+        for (uint step = 1u; step < 256u; step <<= 1u)
+        {
+            const uint a = lid >= step ? s_scan[lid - step] : 0u;
+            barrier();
+            s_scan[lid] += a;
+            barrier();
+        }
+        if (keep)
+        {
+            const uint ex = s_scan[lid] - packed;
+            if (!ds)
+            {
+                const uint dst = out1S + off1 + (ex & 0xFFFFu);
+                if (isRig) out_rig_av[dst]    = c;
+                else       out_static_av[dst] = c;
+            }
+            else
+            {
+                const uint dst = out2S + off2 + (ex >> 16u);
+                if (isRig) out_rig_av[dst]    = c;
+                else       out_static_av[dst] = c;
+            }
+        }
+        const uint tot = s_scan[255];
+        off1 += tot & 0xFFFFu;
+        off2 += tot >> 16u;
+        barrier();
+    }
+    if (lid == 0u)
+    {
+        out_counts[ctr1S] = off1;
+        out_counts[ctr2S] = off2;
+    }
+}

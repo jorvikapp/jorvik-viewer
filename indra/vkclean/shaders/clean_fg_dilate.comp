@@ -1,0 +1,65 @@
+#version 460
+// Frame generation input dilation: 3x3 closest-depth dilation (reversed-Z: near = 1, far = 0)
+// for generators that consume depth and motion directly without their own dilation pass (DLSS-G).
+// Expands foreground depth and motion outward by 1 render pixel so anti-aliased edge pixels carry
+// foreground velocity instead of background velocity.
+//
+// All four images stay in VK_IMAGE_LAYOUT_GENERAL. A 10x10 shared-memory depth tile (400 B)
+// avoids 9x redundant depth loads per 8x8 workgroup while matching clamped 3x3 edges identically.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(r32f,  set = 0, binding = 0) readonly  uniform image2D inDepth;
+layout(rg16f, set = 0, binding = 1) readonly  uniform image2D inMotion;
+layout(r32f,  set = 0, binding = 2) writeonly uniform image2D outDepth;
+layout(rg16f, set = 0, binding = 3) writeonly uniform image2D outMotion;
+
+layout(push_constant) uniform Push
+{
+    uvec4 pc; // x = width, y = height, z = flags (bit 0: dilate motion only, keep raw depth), w = 0
+};
+
+shared float sDepth[10][10];
+
+void main()
+{
+    const uint tid = gl_LocalInvocationIndex;
+    const ivec2 base = ivec2(gl_WorkGroupID.xy) * 8 - ivec2(1);
+    const ivec2 maxCoord = max(ivec2(pc.xy) - ivec2(1), ivec2(0));
+
+    for (uint i = tid; i < 100u; i += 64u)
+    {
+        const uint ly = i / 10u;
+        const uint lx = i - ly * 10u;
+        const ivec2 p = clamp(base + ivec2(int(lx), int(ly)), ivec2(0), maxCoord);
+        sDepth[ly][lx] = imageLoad(inDepth, p).r;
+    }
+    barrier();
+
+    const ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+    if (q.x >= int(pc.x) || q.y >= int(pc.y)) return;
+
+    const int cx = int(gl_LocalInvocationID.x) + 1;
+    const int cy = int(gl_LocalInvocationID.y) + 1;
+    const float centerD = sDepth[cy][cx];
+    float bestD = centerD;
+    ivec2 bestOff = ivec2(0);
+
+    for (int dy = -1; dy <= 1; ++dy)
+    {
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            const float d = sDepth[cy + dy][cx + dx];
+            if (d > bestD)
+            {
+                bestD = d;
+                bestOff = ivec2(dx, dy);
+            }
+        }
+    }
+
+    const ivec2 bestQ = clamp(q + bestOff, ivec2(0), maxCoord);
+    const vec2 mv = imageLoad(inMotion, bestQ).xy;
+    imageStore(outMotion, q, vec4(mv, 0.0, 0.0));
+    imageStore(outDepth, q, vec4(((pc.z & 1u) != 0u) ? centerD : bestD, 0.0, 0.0, 0.0));
+}

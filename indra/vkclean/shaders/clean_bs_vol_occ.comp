@@ -1,0 +1,496 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+// vkclean -- SPLIT TRANSPARENCY, STAGE A (PASS V1): 3D ALPHA AABB FROXEL OCCUPANCY (LLCleanBlendSplitVK).
+//
+// Projects every visible (post-cull / post-occl2) static and rigged alpha draw's conservative bounding box
+// onto the W x H x D translucency lighting volume grid (bs.grid, exponential depth slices bs.cam.w .. bs.grid.w),
+// dilated by +-1 cell in X, Y, and Z to cover the full 2x2x2 hardware trilinear footprint + cell jitter.
+//
+// Each (cx, cy) column stores zWords = ceil(D / 32) uint32 words in bs_vol_work.w[16 + (cy * W + cx) * zWords],
+// so stamping a draw across Z is at most 1..4 atomicOr ops per (cx, cy) column instead of up to D.
+// Small 2D boxes (area <= 64 cols) stamp directly per lane; large boxes push into shared memory and stamp
+// cooperatively across all 64 workgroup lanes.
+//
+// ZERO FALSE NEGATIVES: any draw with unknown bounds (flag 128), active RezFX displacement (bits 22..31),
+// missing/invalid posed rig_cache entry (RC_CTR_KEY mismatch), missing joint slot, or non-finite transform
+// conservatively sets bs_vol_work.w[4] = 1u (fallbackFull2D), falling back to full 2D column slices up to zo.
+
+layout(local_size_x = 64) in;
+
+#define BS_SET 0
+#include "clean_bs_common.glsl"
+#include "clean_skinvert.glsl"
+#include "clean_joint_table.glsl"
+
+struct Instance {
+    mat4 model_matrix;
+    vec4 aabb_min;
+    vec4 aabb_max;
+    vec4 tint;
+    mat4 uv_matrix;
+    uint lod_group_id;
+    uint material_id;
+    uint flags;
+    uint skin_id;
+    vec4 spin_axis;
+    vec4 spin_pivot;
+};
+struct SlotInfo {
+    uint first_index;
+    uint index_count;
+    int  base_vertex;
+    uint has_weights;
+    uint vert_count;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
+};
+struct DrawCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+struct LodGroup { uint slot[4]; };
+struct Material {
+    uvec2 base_color_handle;
+    uvec2 normal_handle;
+    uvec2 mr_handle;
+    uvec2 emissive_handle;
+    vec4  base_color_factor;
+    vec4  emissive_factor;
+    vec4  spec_color_gloss;
+    float metallic_factor;
+    float roughness_factor;
+    float alpha_cutoff;
+    uint  flags;
+};
+
+#define LOD_SENTINEL 0xFFFFFFFFu
+
+const uint MAT_NO_OPAQUE_ALPHA = 0x01000000u; // bit 24: maxAlpha < 252
+const uint MAT_ALPHA_ALL_255   = 0x02000000u; // bit 25: minAlpha == 255
+const uint MAT_ALPHA_MIN_128   = 0x04000000u; // bit 26: minAlpha >= 128 (BC-safe)
+const uint MAT_ALPHA_MAX_LT128 = 0x08000000u; // bit 27: maxAlpha < 128 (BC-safe)
+const uint MAT_ALPHA_ALL_ZERO  = 0x10000000u; // bit 28: maxAlpha == 0
+
+layout(std430, set = 0, binding = 1)  coherent buffer BsVolWork  { uint w[]; } bs_vol_work;
+layout(std430, set = 0, binding = 2)  readonly buffer Instances  { Instance instances[]; };
+layout(std430, set = 0, binding = 3)  readonly buffer Slots      { SlotInfo slots[]; };
+layout(std430, set = 0, binding = 4)  readonly buffer LodGroups  { LodGroup lod_groups[]; };
+layout(std430, set = 0, binding = 5)  readonly buffer Counters   { uint counters[]; };
+layout(std430, set = 0, binding = 6)  readonly buffer CmdA       { DrawCmd cmdA[]; };
+layout(std430, set = 0, binding = 7)  readonly buffer CmdAP      { DrawCmd cmdAP[]; };
+layout(std430, set = 0, binding = 8)  readonly buffer CmdRA      { DrawCmd cmdRA[]; };
+layout(std430, set = 0, binding = 9)  readonly buffer CmdRAP     { DrawCmd cmdRAP[]; };
+layout(std430, set = 0, binding = 10) readonly buffer RigCache   { uint rig_cache[]; };
+layout(std430, set = 0, binding = 11) readonly buffer AvJoints   { AvatarJoints av_joints[]; };
+layout(std430, set = 0, binding = 12) readonly buffer Materials  { Material materials[]; };
+
+layout(push_constant) uniform Push {
+    uint  u_cap;      // mBucketCap
+    uint  u_flags;    // bit 0: hasRigged, bit 1: rigCacheValid, bit 2: avJointsValid,
+                      // bit 3: materialsValid, bit 4: blendGbuf, bit 5: hlAlpha
+    float u_time;     // drawPush.cam_time[3] (GPU spinner pose time)
+    uint  u_pad;
+    vec4  u_pal_eye;  // .xyz = mPalEye (clean_preskin.comp eye origin for non-local posed AABBs)
+} pc;                 // 32 B
+
+shared uint  s_skip;
+shared uint  s_largeCnt;
+shared uvec4 s_rect[64];
+shared uvec4 s_zmask[64];
+
+bool badVec3(vec3 v) { return any(isnan(v)) || any(isinf(v)); }
+bool badMat4(mat4 m)
+{
+    return any(isnan(m[0])) || any(isinf(m[0]))
+        || any(isnan(m[1])) || any(isinf(m[1]))
+        || any(isnan(m[2])) || any(isinf(m[2]))
+        || any(isnan(m[3])) || any(isinf(m[3]));
+}
+
+// Exact match of clean_draw.vert spinPose (Rodrigues rotation around world spin_pivot).
+mat4 spinPose(mat4 M, vec4 spin_axis, vec4 spin_pivot, float time)
+{
+    const float rate = sqrt(dot(spin_axis.xyz, spin_axis.xyz));
+    const vec3  a    = spin_axis.xyz / rate;
+    const float ang  = mod(rate * (time - spin_axis.w), 6.28318531);
+    const float c = cos(ang), s = sin(ang), t = 1.0 - c;
+    const mat3 R = mat3(t*a.x*a.x + c,     t*a.x*a.y + s*a.z, t*a.x*a.z - s*a.y,
+                        t*a.x*a.y - s*a.z, t*a.y*a.y + c,     t*a.y*a.z + s*a.x,
+                        t*a.x*a.z + s*a.y, t*a.y*a.z - s*a.x, t*a.z*a.z + c);
+    const vec3 pv = spin_pivot.xyz;
+    return mat4(vec4(R * M[0].xyz, 0.0), vec4(R * M[1].xyz, 0.0), vec4(R * M[2].xyz, 0.0),
+                vec4(pv + R * (M[3].xyz - pv), 1.0));
+}
+
+// Rigid rotation of a joint world matrix (= clean_preskin.comp / clean_occl2.comp / clean_alpha_sort.comp).
+mat3 rigidRot(mat4 m)
+{
+    const vec3 c0 = m[0].xyz, c1 = m[1].xyz, c2 = m[2].xyz;
+    const float l0 = length(c0), l1 = length(c1), l2 = length(c2);
+    if (!(l0 > 1e-8 && l1 > 1e-8 && l2 > 1e-8)) return mat3(1.0);
+    return mat3(c0 / l0, c1 / l1, c2 / l2);
+}
+
+void stampColumn(uint base, uint zWords, uvec4 zm)
+{
+    if (zm.x != 0u) atomicOr(bs_vol_work.w[base], zm.x);
+    if (zWords > 1u && zm.y != 0u) atomicOr(bs_vol_work.w[base + 1u], zm.y);
+    if (zWords > 2u && zm.z != 0u) atomicOr(bs_vol_work.w[base + 2u], zm.z);
+    if (zWords > 3u && zm.w != 0u) atomicOr(bs_vol_work.w[base + 3u], zm.w);
+}
+
+// Project camera-relative OBB (relOrigin + i*ax + j*ay + k*az, i/j/k in {0,1}) onto the W x H x D grid
+// with exact near-plane edge clipping and +-1 cell dilation in X, Y, Z.
+void projectAndStamp(vec3 relOrigin, vec3 ax, vec3 ay, vec3 az, uint W, uint H, uint D, uint zWords)
+{
+    const float kWMin = 1e-3;
+    vec4 clip[8];
+    float vzMin = 1e30, vzMax = -1e30;
+    vec2 uvMin = vec2(1e30), uvMax = vec2(-1e30);
+    bool anyInFront = false;
+    bool anyBehind = false;
+
+    [[unroll]] for (int k = 0; k < 8; ++k)
+    {
+        const vec3 rel = relOrigin
+                       + ((k & 1) != 0 ? ax : vec3(0.0))
+                       + ((k & 2) != 0 ? ay : vec3(0.0))
+                       + ((k & 4) != 0 ? az : vec3(0.0));
+        const float vz = dot(rel, bs.fwd.xyz);
+        vzMin = min(vzMin, vz);
+        vzMax = max(vzMax, vz);
+        const vec4 c = bs.vp * vec4(rel, 1.0);
+        clip[k] = c;
+        if (c.w > kWMin)
+        {
+            anyInFront = true;
+            const vec2 uv = (c.xy / c.w) * 0.5 + 0.5;
+            uvMin = min(uvMin, uv);
+            uvMax = max(uvMax, uv);
+        }
+        else
+        {
+            anyBehind = true;
+        }
+    }
+    if (!anyInFront || vzMax + 0.05 <= 0.0) return;
+
+    if (anyBehind)
+    {
+        const int ea[12] = int[12](0, 2, 4, 6, 0, 1, 4, 5, 0, 1, 2, 3);
+        const int eb[12] = int[12](1, 3, 5, 7, 2, 3, 6, 7, 4, 5, 6, 7);
+        [[unroll]] for (int e = 0; e < 12; ++e)
+        {
+            const vec4 ca = clip[ea[e]];
+            const vec4 cb = clip[eb[e]];
+            if ((ca.w > kWMin) != (cb.w > kWMin))
+            {
+                const float t = (kWMin - ca.w) / (cb.w - ca.w);
+                const vec2 uv = (mix(ca.xy, cb.xy, t) / kWMin) * 0.5 + 0.5;
+                uvMin = min(uvMin, uv);
+                uvMax = max(uvMax, uv);
+            }
+        }
+    }
+
+    if (uvMax.x < -1e-3 || uvMin.x > 1.001 || uvMax.y < -1e-3 || uvMin.y > 1.001) return;
+
+    const vec2 uvLo = clamp(uvMin, vec2(0.0), vec2(1.0));
+    const vec2 uvHi = clamp(uvMax, vec2(0.0), vec2(1.0));
+    const float invLogRange = 1.0 / max(bs.fwd.w, 1e-4);
+    const float wNear = clamp(log(max(vzMin - 0.05, bs.cam.w) / bs.cam.w) * invLogRange, 0.0, 1.0);
+    const float wFar  = clamp(log(max(vzMax + 0.05, bs.cam.w) / bs.cam.w) * invLogRange, 0.0, 1.0);
+
+    // +-1 cell dilation covers the full 2x2x2 hardware trilinear footprint + cell jitter + FP rounding.
+    const uint x0 = uint(max(int(floor(uvLo.x * float(W))) - 1, 0));
+    const uint x1 = uint(min(int(floor(uvHi.x * float(W))) + 1, int(W) - 1));
+    const uint y0 = uint(max(int(floor(uvLo.y * float(H))) - 1, 0));
+    const uint y1 = uint(min(int(floor(uvHi.y * float(H))) + 1, int(H) - 1));
+    const uint z0 = uint(max(int(floor(wNear  * float(D))) - 1, 0));
+    const uint z1 = uint(min(int(floor(wFar   * float(D))) + 1, int(D) - 1));
+
+    if (x0 == 0u && x1 == W - 1u && y0 == 0u && y1 == H - 1u && z0 == 0u && z1 == D - 1u)
+    {
+        atomicOr(bs_vol_work.w[4], 1u);
+        return;
+    }
+
+    uvec4 zm = uvec4(0u);
+    [[unroll]] for (uint wi = 0u; wi < 4u; ++wi)
+    {
+        const uint loBit = wi * 32u;
+        const uint hiBit = loBit + 31u;
+        if (z1 >= loBit && z0 <= hiBit)
+        {
+            const uint b0 = z0 > loBit ? (z0 - loBit) : 0u;
+            const uint b1 = z1 < hiBit ? (z1 - loBit) : 31u;
+            const uint cnt = b1 - b0 + 1u;
+            zm[wi] = cnt >= 32u ? 0xFFFFFFFFu : (((1u << cnt) - 1u) << b0);
+        }
+    }
+
+    const uint area = (x1 - x0 + 1u) * (y1 - y0 + 1u);
+    if (area <= 64u)
+    {
+        for (uint cy = y0; cy <= y1; ++cy)
+        {
+            const uint rowOff = 16u + cy * W * zWords;
+            for (uint cx = x0; cx <= x1; ++cx)
+                stampColumn(rowOff + cx * zWords, zWords, zm);
+        }
+    }
+    else
+    {
+        const uint slot = atomicAdd(s_largeCnt, 1u);
+        s_rect[slot] = uvec4(x0, y0, x1, y1);
+        s_zmask[slot] = zm;
+    }
+}
+
+// Dead-draw filter matching clean_alpha_cull_split.comp: drops draws guaranteed to discard 100% of fragments
+// in Stage D (maxA < 1/255 non-glow/non-glare, cutoffDead, 1S gbufOpaque when BlendOpaqueGBuffer is active).
+bool drawDeadInVolume(Instance inst)
+{
+    const uint f = inst.flags;
+    if ((pc.u_flags & 32u) != 0u) return false;   // hlAlpha: everything draws
+    if ((pc.u_flags & 8u) == 0u)  return false;   // materials not bound
+    if ((f & 32u) != 0u)          return false;   // terrain
+    const uint mid = inst.material_id;
+    if (mid >= uint(materials.length())) return false;
+    const Material m = materials[mid];
+    const bool hasTex = (m.flags & 1u) != 0u;
+    const float minTexA = !hasTex ? 1.0
+                        : ((m.flags & MAT_ALPHA_ALL_255) != 0u ? 1.0
+                        : ((m.flags & MAT_ALPHA_MIN_128) != 0u ? (128.0 / 255.0) : 0.0));
+    const float maxTexA = !hasTex ? 1.0
+                        : ((m.flags & MAT_ALPHA_ALL_ZERO) != 0u ? 0.0
+                        : ((m.flags & MAT_ALPHA_MAX_LT128) != 0u ? (127.0 / 255.0)
+                        : ((m.flags & MAT_NO_OPAQUE_ALPHA) != 0u ? (251.0 / 255.0) : 1.0)));
+    const float faceA = m.base_color_factor.a * inst.tint.a;
+    const float minA  = faceA * minTexA;
+    const float maxA  = faceA * maxTexA;
+    if (m.alpha_cutoff >= 0.0 && (!hasTex ? !(maxA >= m.alpha_cutoff) : (maxA <= 0.0 && m.alpha_cutoff > 0.0)))
+        return true;
+    const bool glowing = ((m.flags >> 8u) & 0xFFu) != 0u;
+    const bool isPbr   = (m.flags & 64u) != 0u;
+    const bool glareCapable = !isPbr && faceA >= (1.0 / 255.0)
+                           && (m.spec_color_gloss.a > 0.0
+                               || ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0));
+    if ((f & 2u) != 0u && maxA < (1.0 / 255.0) && !glowing && !glareCapable)
+        return true;
+    const bool blendGbuf = (pc.u_flags & 16u) != 0u;
+    const bool noRez     = (f >> 23u) == 0u;
+    const bool singleSided = (f & (256u | 8u | 0x00400000u)) == 0u && noRez;
+    if (blendGbuf && singleSided && (f & 2u) != 0u
+        && minA >= 0.995 && (m.alpha_cutoff < 0.0 || minA >= m.alpha_cutoff))
+        return true;
+    return false;
+}
+
+bool buildStaticObb(DrawCmd c, out vec3 relOrigin, out vec3 ax, out vec3 ay, out vec3 az)
+{
+    relOrigin = vec3(0.0); ax = vec3(0.0); ay = vec3(0.0); az = vec3(0.0);
+    const uint id = c.firstInstance;
+    if (id >= uint(instances.length())) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+    const Instance inst = instances[id];
+    const uint f = inst.flags;
+    // HUD (8), water (2048), water-exclusion invisiprims (65536) are never shaded by blendPipe().
+    if ((f & (8u | 2048u | 65536u)) != 0u) return false;
+    if (drawDeadInVolume(inst)) return false;
+    // Unknown bounds (128), unexpected rigged bit (1), or displacing RezFX (REZFX_DYING = 0x00400000u only;
+    // REZFX_FADE_IN / REZFX_FADE_OUT / REZFX_HIDE_POOL never displace vertices in gmdx_rezfx.glsl): conservative fallback.
+    if ((f & (1u | 128u | 0x00400000u)) != 0u) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+
+    mat4 mm = inst.model_matrix;
+    vec3 lo = inst.aabb_min.xyz;
+    vec3 hi = inst.aabb_max.xyz;
+    if (badMat4(mm) || badVec3(lo) || badVec3(hi) || any(greaterThan(lo, hi)))
+    {
+        atomicOr(bs_vol_work.w[4], 1u);
+        return false;
+    }
+
+    // Union resident LOD slot bounds (matching clean_cull.comp localBounds / clean_occl2.comp).
+    const uint gid = inst.lod_group_id;
+    if (gid != LOD_SENTINEL && gid < uint(lod_groups.length()))
+    {
+        [[unroll]] for (uint L = 0u; L < 4u; ++L)
+        {
+            const uint sl = lod_groups[gid].slot[L];
+            if (sl >= uint(slots.length())) continue;
+            const SlotInfo si = slots[sl];
+            if (si.index_count == 0u || (si._pad0 | si._pad1 | si._pad2) == 0u) continue;
+            const vec2 a = unpackHalf2x16(si._pad0), b = unpackHalf2x16(si._pad1), d = unpackHalf2x16(si._pad2);
+            lo = min(lo, vec3(a.x, a.y, b.x));
+            hi = max(hi, vec3(b.y, d.x, d.y));
+        }
+    }
+
+    // Worn rigid attachments (flag 512): bone-local model_matrix transformed through av_joints[skin_id].world[bone].
+    if ((f & 512u) != 0u)
+    {
+        if ((pc.u_flags & 4u) == 0u || inst.skin_id == 0xFFFFFFFFu || inst.skin_id >= uint(av_joints.length()))
+        {
+            atomicOr(bs_vol_work.w[4], 1u);
+            return false;
+        }
+        const uint bone = min(uint(max(inst.aabb_max.w, 0.0) + 0.5), 215u);
+        const mat4 jm = jointWorld(av_joints[inst.skin_id].world[bone]);
+        if (badMat4(jm)) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+        mm = jm * mm;
+    }
+    else if (dot(inst.spin_axis.xyz, inst.spin_axis.xyz) > 0.0)
+    {
+        if (badVec3(inst.spin_axis.xyz) || badVec3(inst.spin_pivot.xyz) || isnan(inst.spin_axis.w) || isinf(inst.spin_axis.w))
+        {
+            atomicOr(bs_vol_work.w[4], 1u);
+            return false;
+        }
+        mm = spinPose(mm, inst.spin_axis, inst.spin_pivot, pc.u_time);
+    }
+
+    // 5 cm conservative world margin along each local OBB axis (covers FP16 slot bounds & vertex quantization).
+    const vec3 axLen = vec3(length(mm[0].xyz), length(mm[1].xyz), length(mm[2].xyz));
+    const vec3 pad = vec3(0.05) / max(axLen, vec3(1e-4));
+    lo -= pad;
+    hi += pad;
+
+    relOrigin = mat3(mm) * lo + (mm[3].xyz - bs.cam.xyz);
+    const vec3 ext = hi - lo;
+    ax = mm[0].xyz * ext.x;
+    ay = mm[1].xyz * ext.y;
+    az = mm[2].xyz * ext.z;
+    return true;
+}
+
+bool buildRiggedObb(DrawCmd c, out vec3 relOrigin, out vec3 ax, out vec3 ay, out vec3 az)
+{
+    relOrigin = vec3(0.0); ax = vec3(0.0); ay = vec3(0.0); az = vec3(0.0);
+    const uint id = c.firstInstance;
+    if (id >= uint(instances.length())) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+    const Instance inst = instances[id];
+    const uint f = inst.flags;
+    if ((f & (8u | 2048u | 65536u)) != 0u) return false;
+    if (drawDeadInVolume(inst)) return false;
+    // Unknown bounds (128) or displacing RezFX (REZFX_DYING = 0x00400000u only): conservative fallback.
+    if ((f & (128u | 0x00400000u)) != 0u) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+
+    const uint rcb = id * RC_WORDS;
+    if ((pc.u_flags & 2u) == 0u || rcb + RC_WORDS > uint(rig_cache.length()))
+    {
+        atomicOr(bs_vol_work.w[4], 1u);
+        return false;
+    }
+    if (rig_cache[rcb + RC_CTR_KEY] != uint(c.vertexOffset) + 1u)
+    {
+        atomicOr(bs_vol_work.w[4], 1u);
+        return false;
+    }
+
+    const vec3 ctr = uintBitsToFloat(uvec3(rig_cache[rcb + RC_CTR],
+                                           rig_cache[rcb + RC_CTR + 1u],
+                                           rig_cache[rcb + RC_CTR + 2u]));
+    const vec3 ext = uintBitsToFloat(uvec3(rig_cache[rcb + RC_EXT],
+                                           rig_cache[rcb + RC_EXT + 1u],
+                                           rig_cache[rcb + RC_EXT + 2u]));
+    if (badVec3(ctr) || badVec3(ext) || any(lessThan(ext, vec3(0.0))))
+    {
+        atomicOr(bs_vol_work.w[4], 1u);
+        return false;
+    }
+
+    const vec3 halfExt = 0.5 * ext + vec3(0.05);
+    const vec3 fullExt = 2.0 * halfExt;
+    const uint rs = rig_cache[rcb + RC_STATE];
+    if ((rs & RC_ST_LOCAL) != 0u)
+    {
+        const uint slot = rs & RC_ST_SLOT;
+        if ((pc.u_flags & 4u) == 0u || slot >= uint(av_joints.length()))
+        {
+            atomicOr(bs_vol_work.w[4], 1u);
+            return false;
+        }
+        const mat4 P = jointWorld(av_joints[slot].world[0]);
+        if (badMat4(P)) { atomicOr(bs_vol_work.w[4], 1u); return false; }
+        const mat3 R = rigidRot(P);
+        relOrigin = R * (ctr - halfExt) + (P[3].xyz - bs.cam.xyz);
+        ax = R[0] * fullExt.x;
+        ay = R[1] * fullExt.y;
+        az = R[2] * fullExt.z;
+    }
+    else
+    {
+        relOrigin = (ctr - halfExt) + (pc.u_pal_eye.xyz - bs.cam.xyz);
+        ax = vec3(fullExt.x, 0.0, 0.0);
+        ay = vec3(0.0, fullExt.y, 0.0);
+        az = vec3(0.0, 0.0, fullExt.z);
+    }
+    return true;
+}
+
+void main()
+{
+    const uint row = gl_WorkGroupID.y;
+    if (row >= 2u && (pc.u_flags & 1u) == 0u) return;
+
+    const uint ctrSlot = row == 0u ? 2u : (row == 1u ? 6u : (row == 2u ? 5u : 7u));
+    const uint n = min(counters[ctrSlot], pc.u_cap);
+    const uint stride = gl_NumWorkGroups.x * 64u;
+    const uint wgStart = gl_WorkGroupID.x * 64u;
+    if (wgStart >= n) return;
+
+    const uint lid = gl_LocalInvocationID.x;
+    const uint W = uint(bs.grid.x + 0.5), H = uint(bs.grid.y + 0.5), D = uint(bs.grid.z + 0.5);
+    const uint zWords = (D + 31u) >> 5u;
+
+    for (uint base = wgStart; base < n; base += stride)
+    {
+        if (lid == 0u)
+        {
+            s_skip = bs_vol_work.w[4];
+            s_largeCnt = 0u;
+        }
+        barrier();
+        if (s_skip != 0u) return;
+
+        const uint i = base + lid;
+        if (i < n)
+        {
+            DrawCmd c;
+            if (row == 0u)      c = cmdA[i];
+            else if (row == 1u) c = cmdAP[i];
+            else if (row == 2u) c = cmdRA[i];
+            else                c = cmdRAP[i];
+            if (c.instanceCount != 0u && c.indexCount != 0u)
+            {
+                vec3 relOrigin, ax, ay, az;
+                const bool ok = row < 2u ? buildStaticObb(c, relOrigin, ax, ay, az)
+                                         : buildRiggedObb(c, relOrigin, ax, ay, az);
+                if (ok) projectAndStamp(relOrigin, ax, ay, az, W, H, D, zWords);
+            }
+        }
+        barrier();
+
+        const uint lc = s_largeCnt;
+        for (uint q = 0u; q < lc; ++q)
+        {
+            const uvec4 r = s_rect[q];
+            const uvec4 zm = s_zmask[q];
+            const uint rw = r.z - r.x + 1u;
+            const uint rh = r.w - r.y + 1u;
+            const uint area = rw * rh;
+            for (uint p = lid; p < area; p += 64u)
+            {
+                const uint cx = r.x + (p % rw);
+                const uint cy = r.y + (p / rw);
+                stampColumn(16u + (cy * W + cx) * zWords, zWords, zm);
+            }
+        }
+        barrier();
+    }
+}

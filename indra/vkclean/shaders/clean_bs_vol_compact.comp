@@ -1,0 +1,234 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+// vkclean -- SPLIT TRANSPARENCY, STAGE A (PASS V2): 3D FROXEL COMPACTION + STALE CLEAR (LLCleanBlendSplitVK).
+//
+// Runs 8x8 column tiles (16 spatially coherent 2x2 column bricks per workgroup):
+//   1. Reads uBsColFar[cx, cy] ONCE per column (precomputed 3x3 farthest opaque view depth, or -1.0 for empty 2D alpha).
+//   2. Computes the exact bitmask of slices k that pass clean_bs_volume's opaque cull (k == 0 || zPrev <= zo).
+//   3. ANDs with the 3D alpha occupancy bitmask (occCur, or all-1s when fallbackFull2D is set) -> activeMask.
+//   4. Computes staleMask = occWritten[parity] & ~activeMask: cells in THIS parity's volume images that held
+//      non-zero radiance on this parity's previous build (frame t-2) and are now inactive/culled. Clears ONLY
+//      those stale cells in uBsOutShR/G/B/Sun (0 stores for persistently empty cells, 0 stale temporal leaks).
+//   5. Updates occWritten[parity] = activeMask.
+//   6. Compacts active (cx, cy, cz) cells in 2x2x4 brick order into activeCells[] (1 atomic per 8x8 tile) so
+//      Pass V3's 64-thread workgroups shade spatially coherent 3D neighborhoods (TLAS/GI/froxel cache hits).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#define BS_SET 0
+#define BS_WRITE_VOLUME
+#define BS_VOL_WORK_RW
+#include "clean_bs_common.glsl"
+
+layout(push_constant) uniform Push {
+    uint u_parity;
+    uint u_force_fallback;
+} pc;   // 8 B
+
+uint prefixMask32(uint count)
+{
+    return count >= 32u ? 0xFFFFFFFFu : (count == 0u ? 0u : ((1u << count) - 1u));
+}
+
+void clearStaleWord(uint cx, uint cy, uint zBase, uint stale)
+{
+    while (stale != 0u)
+    {
+        const uint b = uint(findLSB(stale));
+        stale &= stale - 1u;
+        const ivec3 cell = ivec3(int(cx), int(cy), int(zBase + b));
+        imageStore(uBsOutShR, cell, vec4(0.0));
+        imageStore(uBsOutShG, cell, vec4(0.0));
+        imageStore(uBsOutShB, cell, vec4(0.0));
+        imageStore(uBsOutSun, cell, vec4(0.0));
+    }
+}
+
+void emitNibble(uint activeBase, uint xyPacked, uint z0, uint nib, inout uint dst)
+{
+    while (nib != 0u)
+    {
+        const uint b = uint(findLSB(nib));
+        nib &= nib - 1u;
+        bs_vol_work.w[activeBase + dst++] = xyPacked | ((z0 + b) << 20u);
+    }
+}
+
+void emitBrickWord(uint activeBase, uint xy0, uint xy1, uint xy2, uint xy3,
+                   uint zBase, uint w0, uint w1, uint w2, uint w3, inout uint dst)
+{
+    const uint anyM = w0 | w1 | w2 | w3;
+    if (anyM == 0u) return;
+    for (uint nib = 0u; nib < 8u; ++nib)
+    {
+        const uint sh = nib * 4u;
+        if (((anyM >> sh) & 0xFu) == 0u) continue;
+        const uint z0 = zBase + sh;
+        const uint n0 = (w0 >> sh) & 0xFu; if (n0 != 0u) emitNibble(activeBase, xy0, z0, n0, dst);
+        const uint n1 = (w1 >> sh) & 0xFu; if (n1 != 0u) emitNibble(activeBase, xy1, z0, n1, dst);
+        const uint n2 = (w2 >> sh) & 0xFu; if (n2 != 0u) emitNibble(activeBase, xy2, z0, n2, dst);
+        const uint n3 = (w3 >> sh) & 0xFu; if (n3 != 0u) emitNibble(activeBase, xy3, z0, n3, dst);
+    }
+}
+
+shared uvec4 s_actMask[64];
+shared uint  s_xyPacked[64];
+shared uint  s_colCnt[64];
+shared uint  s_brickOff[16];
+shared uint  s_wgBase;
+
+void main()
+{
+    const uint lid = gl_LocalInvocationIndex;   // 0..63
+    if (gl_WorkGroupID.x == 0u && gl_WorkGroupID.y == 0u && lid == 0u)
+    {
+        bs_vol_work.w[1] = 1u;
+        bs_vol_work.w[2] = 1u;
+    }
+
+    const uint W = uint(bs.grid.x + 0.5), H = uint(bs.grid.y + 0.5), D = uint(bs.grid.z + 0.5);
+    const uint totalCols = W * H;
+    const uint zWords = (D + 31u) >> 5u;
+    const uint occWords = totalCols * zWords;
+    const uint activeBase = 16u + 3u * occWords;
+
+    // Group each 8x8 tile into 16 contiguous 2x2 bricks (lid = brickIdx * 4 + inBrick).
+    const uint brickIdx = lid >> 2u;   // 0..15
+    const uint inBrick  = lid & 3u;    // 0..3
+    const uint cx = gl_WorkGroupID.x * 8u + (brickIdx & 3u) * 2u + (inBrick & 1u);
+    const uint cy = gl_WorkGroupID.y * 8u + (brickIdx >> 2u) * 2u + (inBrick >> 1u);
+
+    uvec4 actMask = uvec4(0u);
+    uint colActive = 0u;
+
+    if (cx < W && cy < H)
+    {
+        const uint col = cy * W + cx;
+        const float zo = texelFetch(uBsColFar, ivec2(int(cx), int(cy)), 0).r;
+        const bool full2D = (pc.u_force_fallback != 0u) || (bs_vol_work.w[4] != 0u);
+
+        // Exact slice prefix passing clean_bs_volume's opaque cull: zo >= 0 && (k == 0 || bsSliceDepth((k-1)/D) <= zo).
+        uint passCount = 0u;
+        if (zo >= 0.0)
+        {
+            const float invLogRange = 1.0 / max(bs.fwd.w, 1e-4);
+            const float wEst = log(max(zo, bs.cam.w) / bs.cam.w) * invLogRange;
+            int kMax = clamp(int(floor(wEst * float(D))) + 1, 0, int(D) - 1);
+            while (kMax > 0 && bsSliceDepth(float(kMax - 1) / float(D)) > zo) --kMax;
+            while (kMax + 1 < int(D) && bsSliceDepth(float(kMax) / float(D)) <= zo) ++kMax;
+            passCount = uint(kMax + 1);
+        }
+
+        const uint occCurBase  = 16u + col * zWords;
+        const uint occPrevBase = 16u + (1u + (pc.u_parity & 1u)) * occWords + col * zWords;
+
+        if (zWords > 0u)
+        {
+            const uint validM = prefixMask32(D);
+            const uint opM = prefixMask32(passCount) & validM;
+            const uint cur = full2D ? validM : bs_vol_work.w[occCurBase];
+            const uint act = cur & opM;
+            const uint prev = bs_vol_work.w[occPrevBase];
+            bs_vol_work.w[occPrevBase] = act;
+            clearStaleWord(cx, cy, 0u, (prev & ~act) & validM);
+            actMask.x = act;
+            colActive += uint(bitCount(act));
+        }
+        if (zWords > 1u)
+        {
+            const uint validM = prefixMask32(D > 32u ? (D - 32u) : 0u);
+            const uint opM = prefixMask32(passCount > 32u ? (passCount - 32u) : 0u) & validM;
+            const uint cur = full2D ? validM : bs_vol_work.w[occCurBase + 1u];
+            const uint act = cur & opM;
+            const uint prev = bs_vol_work.w[occPrevBase + 1u];
+            bs_vol_work.w[occPrevBase + 1u] = act;
+            clearStaleWord(cx, cy, 32u, (prev & ~act) & validM);
+            actMask.y = act;
+            colActive += uint(bitCount(act));
+        }
+        if (zWords > 2u)
+        {
+            const uint validM = prefixMask32(D > 64u ? (D - 64u) : 0u);
+            const uint opM = prefixMask32(passCount > 64u ? (passCount - 64u) : 0u) & validM;
+            const uint cur = full2D ? validM : bs_vol_work.w[occCurBase + 2u];
+            const uint act = cur & opM;
+            const uint prev = bs_vol_work.w[occPrevBase + 2u];
+            bs_vol_work.w[occPrevBase + 2u] = act;
+            clearStaleWord(cx, cy, 64u, (prev & ~act) & validM);
+            actMask.z = act;
+            colActive += uint(bitCount(act));
+        }
+        if (zWords > 3u)
+        {
+            const uint validM = prefixMask32(D > 96u ? (D - 96u) : 0u);
+            const uint opM = prefixMask32(passCount > 96u ? (passCount - 96u) : 0u) & validM;
+            const uint cur = full2D ? validM : bs_vol_work.w[occCurBase + 3u];
+            const uint act = cur & opM;
+            const uint prev = bs_vol_work.w[occPrevBase + 3u];
+            bs_vol_work.w[occPrevBase + 3u] = act;
+            clearStaleWord(cx, cy, 96u, (prev & ~act) & validM);
+            actMask.w = act;
+            colActive += uint(bitCount(act));
+        }
+    }
+
+    s_actMask[lid]  = actMask;
+    s_xyPacked[lid] = cx | (cy << 10u);
+    s_colCnt[lid]   = colActive;
+    barrier();
+
+    if (lid < 16u)
+    {
+        const uint b4 = lid * 4u;
+        s_brickOff[lid] = s_colCnt[b4] + s_colCnt[b4 + 1u] + s_colCnt[b4 + 2u] + s_colCnt[b4 + 3u];
+    }
+    barrier();
+
+    for (uint step = 1u; step < 16u; step <<= 1u)
+    {
+        const uint add = (lid < 16u && lid >= step) ? s_brickOff[lid - step] : 0u;
+        barrier();
+        if (lid < 16u) s_brickOff[lid] += add;
+        barrier();
+    }
+
+    if (lid == 0u)
+    {
+        const uint wgTotal = s_brickOff[15];
+        if (wgTotal > 0u)
+        {
+            const uint base = atomicAdd(bs_vol_work.w[3], wgTotal);
+            atomicMax(bs_vol_work.w[0], (base + wgTotal + 63u) >> 6u);
+            s_wgBase = base;
+        }
+        else
+        {
+            s_wgBase = 0u;
+        }
+    }
+    barrier();
+
+    if (inBrick == 0u)
+    {
+        const uint bStart = (brickIdx == 0u) ? 0u : s_brickOff[brickIdx - 1u];
+        const uint bEnd   = s_brickOff[brickIdx];
+        if (bEnd > bStart)
+        {
+            uint dst = s_wgBase + bStart;
+            const uint b4 = brickIdx * 4u;
+            const uint xy0 = s_xyPacked[b4 + 0u];
+            const uint xy1 = s_xyPacked[b4 + 1u];
+            const uint xy2 = s_xyPacked[b4 + 2u];
+            const uint xy3 = s_xyPacked[b4 + 3u];
+            const uvec4 m0 = s_actMask[b4 + 0u];
+            const uvec4 m1 = s_actMask[b4 + 1u];
+            const uvec4 m2 = s_actMask[b4 + 2u];
+            const uvec4 m3 = s_actMask[b4 + 3u];
+            if (zWords > 0u) emitBrickWord(activeBase, xy0, xy1, xy2, xy3, 0u,  m0.x, m1.x, m2.x, m3.x, dst);
+            if (zWords > 1u) emitBrickWord(activeBase, xy0, xy1, xy2, xy3, 32u, m0.y, m1.y, m2.y, m3.y, dst);
+            if (zWords > 2u) emitBrickWord(activeBase, xy0, xy1, xy2, xy3, 64u, m0.z, m1.z, m2.z, m3.z, dst);
+            if (zWords > 3u) emitBrickWord(activeBase, xy0, xy1, xy2, xy3, 96u, m0.w, m1.w, m2.w, m3.w, dst);
+        }
+    }
+}

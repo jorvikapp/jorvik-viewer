@@ -1,0 +1,71 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// vkclean -- VOLUMETRIC CLOUDS (#719): half-res pre-aerial-perspective + lightning pass.
+//
+// Runs after asyncJoinUpTo(mVolFogAsyncValue) (or right after march/temporal on WindLight frames)
+// so the camera-medium tables (uMediumL / uMediumT) are final. Applies lightning (vc.flash) and
+// physical aerial perspective (cmAtRay at each cloud texel's mean distance) to the temporal cloud
+// output (uOutA / uOutB, or uMarchA / uMarchB in place when vc.temporal.w > 0.5) and writes the
+// finalized RGBA + metadata into the fixed uMarchA / uMarchB buffers (zero extra VRAM; uOutA/B
+// stay clean for next frame's temporal history uHistA/B). Both clean_medium_apply.comp (fused 4K
+// sky/opaque composite) and Pass 2 alpha-blend / particle shaders (clean_vol_cloud_apply.glsl)
+// read uMarchA / uMarchB directly.
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// (#1608 LAYERED STEREO: z = N -- this texel's view from the dispatch; its own eye / layers)
+#define CLEAN_VIEW CLEAN_VIEW_Z
+#define CLEAN_CLOUD_COMP_FAST_TAIL
+#include "clean_frame_info.glsl"
+#include "clean_atmos_common.glsl"
+#define VC_SET 1
+#include "clean_vol_cloud_ubo.glsl"
+
+layout(set = 1, binding = 5, rgba16f) uniform image2DArray uMarchA;
+layout(set = 1, binding = 6, rgba16f) uniform image2DArray uMarchB;
+layout(set = 1, binding = 9, rgba16f) readonly uniform image2DArray uOutA;
+layout(set = 1, binding = 10, rgba16f) readonly uniform image2DArray uOutB;
+
+const float VC_FAR = 65000.0;   // fp16-safe "no cloud" distance key (clean_vol_cloud_common.glsl)
+
+void main()
+{
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 sz = ivec2(vc.dims.zw);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    const ivec3 coord = ivec3(px, VC_L);
+    const bool inPlace = vc.temporal.w > 0.5;
+    vec4 acc = inPlace ? imageLoad(uMarchA, coord) : imageLoad(uOutA, coord);
+    const vec4 srcB = inPlace ? imageLoad(uMarchB, coord) : imageLoad(uOutB, coord);
+    // Clear sky texel: write exact identity (0, 0, 0, 1) and VC_FAR entry/mean (0 opacity,
+    // preserved sceneDist) so stale march data never leaks through hardware bilinear taps or
+    // Pass 2 depth-aware upsamples, and skip cmAtRay / lightning.
+    if (acc.a >= 0.999 && dot(acc.rgb, vec3(1.0)) <= 1e-5)
+    {
+        imageStore(uMarchA, coord, vec4(0.0, 0.0, 0.0, 1.0));
+        imageStore(uMarchB, coord, vec4(VC_FAR, VC_FAR, 0.0, srcB.w));
+        return;
+    }
+
+    const vec2 uv = (vec2(px) + 0.5) / vc.dims.zw;
+    // LIGHTNING (#783 M2, vc.flash): cool-white internal glow proportional to cloud opacity.
+    if (vc.flash.w > 0.0)
+    {
+        const vec2 ndc = uv * 2.0 - 1.0;
+        const vec4 w = VC_INV_VP * vec4(ndc, 0.5, 1.0);
+        const vec3 dir = normalize(w.xyz / w.w);
+        const float toward = max(dot(dir, vc.flash.xyz), 0.0);
+        acc.rgb += vec3(0.80, 0.88, 1.0) * (vc.flash.w * (1.0 - acc.a) * (0.3 + 0.7 * toward * toward));
+    }
+    if (cmOn())
+    {
+        const float mean = srcB.y;
+        vec3 O, V;
+        cmRay(uv, MEDIUM_EYE, O, V);
+        const CameraTransport prefix = cmAtRay(uv, O, V, mean, MEDIUM_EYE);
+        acc.rgb = prefix.T * acc.rgb + (1.0 - acc.a) * prefix.L;
+    }
+    const float T = clamp(acc.a, 0.0, 1.0);
+    imageStore(uMarchA, coord, vec4(max(acc.rgb, vec3(0.0)), T));
+    imageStore(uMarchB, coord, vec4(srcB.xy, 1.0 - T, srcB.w));
+}

@@ -1,0 +1,226 @@
+// #1771 / #1785 outfit change: the real COF snapshot collection of LLAppearanceMgr::updateCOF
+// (llappearancemgr.cpp, from getCOF() to the link list) and the real
+// LLAttachmentsMgr::linkRecentlyArrivedAttachments (llattachmentsmgr.cpp). The model, RLVa, the
+// avatar and tryAddCOFItemLink's admission are fakes; isCOFLinkRemovalPending is a fake here (its
+// own bookkeeping runs in appearance-mutation-source).
+#include <algorithm>
+#include <cstdio>
+#include <iterator>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+typedef float F32;
+typedef int S32;
+struct LLUUID
+{
+    unsigned value = 0;
+    static const LLUUID null;
+    bool isNull() const { return !value; }
+    bool notNull() const { return value != 0; }
+    bool operator==(const LLUUID& o) const { return value == o.value; }
+    bool operator!=(const LLUUID& o) const { return value != o.value; }
+    bool operator<(const LLUUID& o) const { return value < o.value; }
+};
+const LLUUID LLUUID::null{};
+typedef std::vector<LLUUID> uuid_vec_t;
+@ADMISSION@
+struct NullLog { template<class T> NullLog& operator<<(const T&) { return *this; } };
+#define LL_DEBUGS(tag) NullLog()
+#define LL_DEBUGS_ONCE(tag) NullLog()
+#define LL_INFOS(tag) NullLog()
+#define LL_ENDL ""
+
+template<class T> struct LLPointer : std::shared_ptr<T>
+{
+    LLPointer() = default;
+    LLPointer(T* p) : std::shared_ptr<T>(p) {}
+    bool notNull() const { return this->get() != nullptr; }
+    bool isNull() const { return this->get() == nullptr; }
+    operator T*() const { return this->get(); }
+};
+struct LLInventoryCallback { virtual ~LLInventoryCallback() = default; };
+struct LLRegisterAttachmentCallback : LLInventoryCallback {};
+struct LLViewerInventoryItem
+{
+    LLUUID id;
+    const LLUUID& getUUID() const { return id; }
+    std::string getName() const { return "item"; }
+};
+struct LLViewerInventoryCategory { static const S32 VERSION_UNKNOWN = -1; };
+struct LLInventoryModel
+{
+    typedef std::vector<LLPointer<LLViewerInventoryItem>> item_array_t;
+    LLViewerInventoryItem* getItem(const LLUUID&) { return nullptr; }
+} gInventory;
+namespace LLAssetType { enum EType { AT_BODYPART, AT_CLOTHING, AT_OBJECT, AT_GESTURE }; }
+struct LLAgentWearables { static const int MAX_CLOTHING_LAYERS = 60; };
+
+// RLVa, off: its branches compile and are skipped.
+enum ERlvLockMask { RLV_LOCK_ANY, RLV_LOCK_ADD, RLV_LOCK_REMOVE };
+enum ERlvWearMask { RLV_WEAR, RLV_WEAR_REPLACE };
+namespace RlvActions { inline bool isRlvEnabled() { return false; } }
+struct { bool hasLockedWearableType(ERlvLockMask) const { return false; } } gRlvWearableLocks;
+struct { bool hasLockedAttachmentPoint(ERlvLockMask) const { return false; } } gRlvAttachmentLocks;
+struct RlvFolderLocks
+{
+    static RlvFolderLocks& instance() { static RlvFolderLocks v; return v; }
+    bool hasLockedFolder(ERlvLockMask) const { return false; }
+};
+struct RlvPredCanNotWearItem
+{
+    explicit RlvPredCanNotWearItem(ERlvWearMask) {}
+    bool operator()(const LLPointer<LLViewerInventoryItem>&) const { return false; }
+};
+struct RlvPredCanRemoveItem { bool operator()(const LLPointer<LLViewerInventoryItem>&) const { return true; } };
+
+static unsigned gRefusalNotices = 0;
+static bool inventory_operation_admitted(const LLAdmission& status)
+{
+    if (!status.accepted()) ++gRefusalNotices;
+    return status.accepted();
+}
+
+static LLPointer<LLViewerInventoryItem> item(unsigned id)
+{
+    LLPointer<LLViewerInventoryItem> p(new LLViewerInventoryItem);
+    p->id.value = id;
+    return p;
+}
+
+struct Snapshot { LLInventoryModel::item_array_t body, wear, obj, gest; };
+
+struct LLAppearanceMgr
+{
+    static LLAppearanceMgr& instance() { static LLAppearanceMgr v; return v; }
+    // The COF's links by asset type, and the links whose immediate removal is queued.
+    std::map<int, LLInventoryModel::item_array_t> cof;
+    std::set<unsigned> removalPending;
+    const LLUUID getCOF() const { LLUUID id; id.value = 1; return id; }
+    void getDescendentsOfAssetType(const LLUUID&, LLInventoryModel::item_array_t& items, LLAssetType::EType type)
+    { items = cof[type]; }
+    bool isCOFLinkRemovalPending(const LLUUID& link_id) const { return removalPending.count(link_id.value) != 0; }
+    void removeDuplicateItems(LLInventoryModel::item_array_t&) {}
+    void filterWearableItems(LLInventoryModel::item_array_t&, int, int) {}
+    void removeDuplicateWearableItemsByAssetID(LLInventoryModel::item_array_t&) {}
+
+    Snapshot snapshot(LLInventoryModel::item_array_t& body_items_new, LLInventoryModel::item_array_t& wear_items_new,
+                      LLInventoryModel::item_array_t& obj_items_new, LLInventoryModel::item_array_t& gest_items_new,
+                      bool append)
+    {
+@COF_SNAPSHOT@
+        return {body_items, wear_items, obj_items, gest_items};
+    }
+
+    // linkRecentlyArrivedAttachments' view of the appearance manager.
+    bool linkEnabled = true;
+    std::set<unsigned> linked;
+    std::vector<LLAdmission::Code> replies;   // tryAddCOFItemLink's answers, in order (then Accepted)
+    std::vector<unsigned> offered;
+    bool getAttachmentInvLinkEnable() { return linkEnabled; }
+    S32 getCOFVersion() const { return 7; }
+    bool isLinkedInCOF(const LLUUID& id) { return linked.count(id.value) != 0; }
+    LLAdmission tryAddCOFItemLink(const LLUUID& id, const LLPointer<LLInventoryCallback>&)
+    {
+        offered.push_back(id.value);
+        LLAdmission::Code code = LLAdmission::Code::Accepted;
+        if (!replies.empty()) { code = replies.front(); replies.erase(replies.begin()); }
+        return code == LLAdmission::Code::Accepted ? LLAdmission::admitted() : LLAdmission::refused(code);
+    }
+};
+
+struct Attachment { bool isTempAttachment() const { return false; } };
+struct Avatar
+{
+    Attachment attachment;
+    bool isWearingAttachment(const LLUUID&) const { return true; }
+    Attachment* getWornAttachment(const LLUUID&) { return &attachment; }
+};
+static Avatar gAvatar;
+static Avatar* gAgentAvatarp = &gAvatar;
+static bool isAgentAvatarValid() { return true; }
+
+struct LLTimer { F32 getElapsedTimeF32() const { return 0.f; } };
+@BATCH_TIME@
+
+struct LLAttachmentsMgr
+{
+    struct { bool empty() const { return true; } size_t size() const { return 0; } } mAttachmentRequests;
+    std::set<LLUUID> mRecentlyArrivedAttachments;
+    LLTimer mCOFLinkBatchTimer;
+    std::set<LLUUID> mPendingAttachLinks;
+    void linkRecentlyArrivedAttachments();
+};
+
+@LINK@
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+static std::set<unsigned> ids(const LLInventoryModel::item_array_t& items)
+{
+    std::set<unsigned> out;
+    for (const auto& p : items) out.insert(p->id.value);
+    return out;
+}
+
+static std::set<LLUUID> uuids(std::initializer_list<unsigned> values)
+{
+    std::set<LLUUID> out;
+    for (unsigned v : values) { LLUUID id; id.value = v; out.insert(id); }
+    return out;
+}
+
+int main()
+{
+    // #1785: RlvForceWear removes the old outfit's links, then appends in the same frame. A link whose
+    // removal is queued is already taken off: no COF snapshot (body parts, clothing, attachments,
+    // gestures) may slam it back; the others and the new items stay.
+    {
+        LLAppearanceMgr& mgr = LLAppearanceMgr::instance();
+        mgr.cof[LLAssetType::AT_BODYPART] = {item(11), item(12)};
+        mgr.cof[LLAssetType::AT_CLOTHING] = {item(21), item(22)};
+        mgr.cof[LLAssetType::AT_OBJECT] = {item(31), item(32)};
+        mgr.cof[LLAssetType::AT_GESTURE] = {item(41), item(42)};
+        mgr.removalPending = {11, 21, 31, 41};
+        LLInventoryModel::item_array_t body = {item(13)}, wear = {item(23)}, obj = {item(33)}, gest = {item(43)};
+        Snapshot s = mgr.snapshot(body, wear, obj, gest, true);
+        CHECK((ids(s.body) == std::set<unsigned>{12, 13}));
+        CHECK((ids(s.wear) == std::set<unsigned>{22, 23}));
+        CHECK((ids(s.obj) == std::set<unsigned>{32, 33}));
+        CHECK((ids(s.gest) == std::set<unsigned>{42, 43}));
+        // A replace keeps only the COF's body parts (as a fallback), still without the queued removals.
+        LLInventoryModel::item_array_t body2, wear2 = {item(23)}, obj2 = {item(33)}, gest2;
+        s = mgr.snapshot(body2, wear2, obj2, gest2, false);
+        CHECK((ids(s.body) == std::set<unsigned>{12}));
+        CHECK((ids(s.wear) == std::set<unsigned>{23}) && (ids(s.obj) == std::set<unsigned>{33}) && s.gest.empty());
+        // Nothing queued: the COF is taken whole.
+        mgr.removalPending.clear();
+        LLInventoryModel::item_array_t b3, w3, o3, g3;
+        s = mgr.snapshot(b3, w3, o3, g3, true);
+        CHECK(s.body.size() == 2 && s.wear.size() == 2 && s.obj.size() == 2 && s.gest.size() == 2);
+    }
+    // #1771: an arrived attachment's COF link the service refuses for now (Busy) was never sent: it is
+    // not marked pending, stays in the arrived set and is offered again on the next pass.
+    {
+        LLAppearanceMgr& mgr = LLAppearanceMgr::instance();
+        LLAttachmentsMgr att;
+        att.mRecentlyArrivedAttachments = uuids({1, 2, 3});
+        mgr.replies = {LLAdmission::Code::Accepted, LLAdmission::Code::Busy, LLAdmission::Code::AllocationDeferred};
+        att.linkRecentlyArrivedAttachments();
+        CHECK(att.mPendingAttachLinks == uuids({1}));
+        CHECK(att.mRecentlyArrivedAttachments == uuids({2, 3}) && gRefusalNotices == 0);
+        mgr.offered.clear();
+        att.linkRecentlyArrivedAttachments();
+        CHECK((mgr.offered == std::vector<unsigned>{2, 3}));
+        CHECK(att.mPendingAttachLinks == uuids({1, 2, 3}) && att.mRecentlyArrivedAttachments.empty());
+        // A final refusal is reported, not retried for ever.
+        att.mRecentlyArrivedAttachments = uuids({4});
+        mgr.replies = {LLAdmission::Code::TooLarge};
+        att.linkRecentlyArrivedAttachments();
+        CHECK(gRefusalNotices == 1 && att.mRecentlyArrivedAttachments.empty() && !att.mPendingAttachLinks.count(*uuids({4}).begin()));
+    }
+    return failures ? 1 : 0;
+}

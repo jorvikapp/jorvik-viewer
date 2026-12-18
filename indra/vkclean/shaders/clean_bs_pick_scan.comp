@@ -1,0 +1,106 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// vkclean -- SPLIT TRANSPARENCY, STAGE B1 WINNER SCAN (LLCleanBlendSplitVK::recordPickCompact):
+// Scans the R32_UINT winner-ID target written by g_bs_pick (mPickIdView, aliased over mFront[5])
+// over 32x32 pixel tiles (2x2 pixels per thread in a 16x16 workgroup) and sets the winning draw's
+// bit in win_bits[] via subgroup-deduplicated atomicOr.
+//
+// Winner-ID bit layout (clean_draw.frag bsPickMain):
+//   bit 31      : valid winner (0 = empty pixel)
+//   bit 30      : fbBit (0 = qualifying class, 1 = fallback class)
+//   bit 29      : dsBit (0 = 1S backface-culled, 1 = 2S double-sided)
+//   bits 28..27 : region (0 = preStatic, 1 = preRig, 2 = postStatic, 3 = postRig)
+//   bits 26..0  : drawSlot (gl_DrawIDARB within that list)
+//
+// List index: listIdx = (fbBit << 3u) | (dsBit << 2u) | region  (0..15).
+// Shared memory: 0 B. Push constants: 16 B.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) uniform utexture2D uPickId;
+layout(std430, set = 0, binding = 1) buffer WinBits
+{
+    uint win_bits[];
+};
+
+layout(push_constant) uniform Push
+{
+    uint width;
+    uint height;
+    uint cap;
+    uint wordStride;
+} pc;
+
+void markWinner(uint id)
+{
+    const uint fb   = (id >> 30u) & 1u;
+    const uint ds   = (id >> 29u) & 1u;
+    const uint reg  = (id >> 27u) & 3u;
+    const uint slot = id & 0x07FFFFFFu;
+    if (slot >= pc.cap) return;
+    const uint listIdx = (fb << 3u) | (ds << 2u) | reg;
+    const uint wordIdx = listIdx * pc.wordStride + (slot >> 5u);
+    if (wordIdx >= uint(win_bits.length())) return;
+    const uint bitMask = 1u << (slot & 31u);
+
+    // Fast path: entire subgroup targets the same 32-draw word -> single L1 read-before-atomicOr.
+    if (subgroupAllEqual(wordIdx))
+    {
+        const uint mergedMask = subgroupOr(bitMask);
+        if (subgroupElect())
+        {
+            if ((win_bits[wordIdx] & mergedMask) != mergedMask)
+                atomicOr(win_bits[wordIdx], mergedMask);
+        }
+        return;
+    }
+
+    // Collapse all active lanes in the subgroup targeting the same 32-draw word into one atomicOr.
+    bool pending = true;
+    while (pending)
+    {
+        const uint firstWord = subgroupBroadcastFirst(wordIdx);
+        if (wordIdx == firstWord)
+        {
+            const uint mergedMask = subgroupOr(bitMask);
+            if (subgroupElect())
+            {
+                if ((win_bits[firstWord] & mergedMask) != mergedMask)
+                    atomicOr(win_bits[firstWord], mergedMask);
+            }
+            pending = false;
+        }
+    }
+}
+
+void main()
+{
+    const ivec2 res  = ivec2(int(pc.width), int(pc.height));
+    const ivec2 base = ivec2(gl_GlobalInvocationID.xy) * 2;
+
+    uint id0 = 0u, id1 = 0u, id2 = 0u, id3 = 0u;
+    if (base.x < res.x && base.y < res.y)
+    {
+        id0 = texelFetch(uPickId, base, 0).r;
+        if (base.x + 1 < res.x)
+            id1 = texelFetch(uPickId, base + ivec2(1, 0), 0).r;
+        if (base.y + 1 < res.y)
+            id2 = texelFetch(uPickId, base + ivec2(0, 1), 0).r;
+        if (base.x + 1 < res.x && base.y + 1 < res.y)
+            id3 = texelFetch(uPickId, base + ivec2(1, 1), 0).r;
+    }
+
+    // Drop invalid (empty) pixels and deduplicate within this thread's 2x2 quad first.
+    if ((id0 & 0x80000000u) == 0u) id0 = 0u;
+    if ((id1 & 0x80000000u) == 0u || id1 == id0) id1 = 0u;
+    if ((id2 & 0x80000000u) == 0u || id2 == id0 || id2 == id1) id2 = 0u;
+    if ((id3 & 0x80000000u) == 0u || id3 == id0 || id3 == id1 || id3 == id2) id3 = 0u;
+
+    if (subgroupAny(id0 != 0u)) { if (id0 != 0u) markWinner(id0); }
+    if (subgroupAny(id1 != 0u)) { if (id1 != 0u) markWinner(id1); }
+    if (subgroupAny(id2 != 0u)) { if (id2 != 0u) markWinner(id2); }
+    if (subgroupAny(id3 != 0u)) { if (id3 != 0u) markWinner(id3); }
+}

@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<floater
+ legacy_header_height="18"
+ can_resize="false"
+ can_minimize="true"
+ height="280"
+ layout="topleft"
+ name="dlss_setup"
+ help_topic="dlss_setup"
+ save_rect="true"
+ single_instance="true"
+ title="SET UP NVIDIA DLSS"
+ width="480">
+    <text_editor
+     follows="left|top|right"
+     height="168"
+     layout="topleft"
+     left="12"
+     max_length="65536"
+     name="message_editor"
+     parse_urls="false"
+     read_only="true"
+     spellcheck="false"
+     top="26"
+     width="456"
+     word_wrap="true" />
+    <progress_bar
+     follows="left|top|right"
+     height="16"
+     layout="topleft"
+     left="12"
+     name="progress"
+     top="204"
+     visible="false"
+     width="456" />
+    <check_box
+     follows="left|top|right"
+     height="20"
+     initial_value="false"
+     label="I have read and accept the NVIDIA DLSS SDK License"
+     layout="topleft"
+     left="12"
+     name="license_check"
+     top="204"
+     visible="false"
+     width="456" />
+    <button
+     follows="left|bottom"
+     height="24"
+     label="Copy Command"
+     layout="topleft"
+     left="12"
+     name="btn_1"
+     top="240"
+     visible="false"
+     width="108" />
+    <button
+     follows="left|bottom"
+     height="24"
+     label="View License"
+     layout="topleft"
+     left="128"
+     name="btn_2"
+     top="240"
+     visible="false"
+     width="108" />
+    <button
+     follows="left|bottom"
+     height="24"
+     label="Cancel"
+     layout="topleft"
+     left="244"
+     name="btn_3"
+     top="240"
+     visible="false"
+     width="108" />
+    <button
+     follows="left|bottom"
+     height="24"
+     label="Install DLSS"
+     layout="topleft"
+     left="360"
+     name="btn_4"
+     top="240"
+     visible="false"
+     width="108" />
+</floater>

@@ -1,0 +1,241 @@
+// #1545-#1547 GPU-loss recovery, the real decisions:
+//   WATCHDOG  vk_hang_watchdog.h (whole) and vk_device.cpp's vkSlicedWait: an infinite GPU wait runs in
+//             slices, a wait that ends is never a hang, a device lost meanwhile gives up, and only
+//             kVkHangSlices slices without progress raise the device lost (VK_TIMEOUT), once.
+//   REBUILD   llappviewer.cpp's main-loop device-lost block, LLAppViewer::recoverGraphicsDevice and its
+//             repeat-loss constants, and the gates at the head of LLVulkanContext::recoverFromDeviceLoss: a
+//             driver-reported (or simulated) loss rebuilds in-session -- no logout, restart or quit; a hang
+//             verdict, VR, the setting off or a third loss in the window takes the exit (onGraphicsDeviceLost).
+// The rebuild itself (teardown, reaper, new device) is a stub; the RenderVKDebugRecoverySoak soak runs it.
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <vector>
+
+typedef double F64;
+typedef uint32_t U32;
+enum VkResult { VK_SUCCESS = 0, VK_TIMEOUT = 2, VK_ERROR_DEVICE_LOST = -4 };
+
+// ---- the watchdog ----
+@WATCHDOG_H@
+
+namespace fake
+{
+uint64_t slices = 0;            // driver waits made
+uint32_t raised = 0;            // device-lost raises
+VkResult raisedWith = VK_SUCCESS;
+bool lostElsewhere = false;     // another thread raised the loss
+uint32_t lostAfterSlices = ~0u; // ... after this many slices
+}
+static VkResult vkLostCheck(VkResult r, uint64_t, const char*, const char*, const char*, int) { return r; }
+static bool handleLost(uint64_t) { return fake::lostElsewhere || fake::slices >= fake::lostAfterSlices; }
+static void vkFaultLog(const char*, ...) {}
+static void vkFaultFlushLine() {}
+static uint32_t vkRecentMarks(const char**, uint32_t) { return 0; }
+static std::string vkDriverCallsText() { return "none"; }
+static uint32_t epochOfHandle(uint64_t) { return 1; }
+static void epochLostRaise(uint32_t, const char*, VkResult r, const char*, const char*, int)
+{ ++fake::raised; fake::raisedWith = r; }
+
+@SLICED_WAIT@
+
+// ---- the rebuild ----
+struct NullLog { template<class T> NullLog& operator<<(const T&) { return *this; } };
+#define LL_WARNS(tag) NullLog()
+#define LL_INFOS(tag) NullLog()
+#define LL_ENDL ""
+static std::string llformat(const char* fmt, ...)
+{
+    char buf[512];
+    va_list args; va_start(args, fmt); std::vsnprintf(buf, sizeof(buf), fmt, args); va_end(args);
+    return buf;
+}
+
+namespace fake
+{
+bool deviceLost = false, confirmed = false, simulated = false, exiting = false;
+bool recoverySetting = true;
+U32 soakSetting = 0;
+uint32_t epoch = 1;
+double now = 0;
+unsigned rebuilds = 0, exits = 0, logouts = 0, quits = 0, relaunches = 0, restartPrompts = 0, dynTexReset = 0;
+bool rebuildOk = true;
+}
+struct LLApp { static bool isExiting() { return fake::exiting; } };
+struct LLFrameTimer { static F64 getElapsedSeconds() { return fake::now; } };
+static bool vkDeviceIsLost() { return fake::deviceLost; }
+static bool vkDeviceLostSimulated() { return fake::simulated; }
+static uint32_t vkEpochCurrent() { return fake::epoch; }
+static bool vkEpochLostConfirmed(uint32_t) { return fake::confirmed; }
+static bool vkEpochLostSimulated(uint32_t) { return fake::simulated; }
+struct Settings
+{
+    U32 getU32(const char*) const { return fake::soakSetting; }
+} gSavedSettings;
+template<class T> struct LLCachedControl
+{
+    LLCachedControl(Settings&, const char*, T) {}
+    operator T() const { return fake::recoverySetting; }
+};
+struct LLViewerDynamicTexture { static void vkEpochReset() { ++fake::dynTexReset; } };
+static std::mutex sGpuLostMutex;
+static bool tGpuLostCapture = false, sGpuLostAppStateDone = false, sGpuLostRtAuditDone = false, sGpuLostExitStarted = false;
+static void (*gVkRtLostAuditMainLoop)() = nullptr;
+static void gpuLostLine(const std::string&) {}
+static void gpuLostAppState() { sGpuLostAppStateDone = true; }
+static void gpuLostWriteMarker() {}
+
+struct Impl {};
+struct LLVulkanContext
+{
+    static LLVulkanContext& instance() { static LLVulkanContext v; return v; }
+    Impl impl;
+    Impl* mImpl = &impl;
+    bool mInitialized = true, mXrHooked = false, mXrSession = false;
+    bool recoverFromDeviceLoss(std::string& why);
+    bool rebuildForFixture(std::string& why)
+    {
+        ++fake::rebuilds;
+        if (!fake::rebuildOk) { why = "rebuild failed"; return false; }
+        fake::deviceLost = fake::confirmed = fake::simulated = false;   // the new epoch
+        ++fake::epoch;
+        return true;
+    }
+    bool takeRecoveryCompleted() { return false; }
+};
+
+@RECOVER_HEAD@
+
+@CONSTANTS@
+
+struct LLAppViewer
+{
+    void pauseMainloopTimeout() {}
+    void resumeMainloopTimeout() {}
+    // The exit and everything a recovery must never do.
+    void onGraphicsDeviceLost() { ++fake::exits; }
+    void sendLogoutRequest() { ++fake::logouts; }
+    void forceQuit() { ++fake::quits; }
+    void requestQuit() { ++fake::quits; }
+    void relaunchIfRequested() { ++fake::relaunches; }
+    bool gpuLostAskRestart() { ++fake::restartPrompts; return false; }
+    void postGraphicsRecoveredMessage() {}
+    bool recoverGraphicsDevice();
+    void deviceLostTurn()
+    {
+@MAIN_LOOP@
+    }
+};
+
+@RECOVER_APP@
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+static VkResult infiniteWait(uint32_t doneAtSlice)
+{
+    fake::slices = 0; fake::raised = 0; fake::raisedWith = VK_SUCCESS;
+    return vkSlicedWait([&](uint64_t timeout) {
+        if (timeout != kVkHangSliceNs) return VK_ERROR_DEVICE_LOST;   // (an infinite wait is sliced)
+        if (fake::slices > 10u * kVkHangSlices)
+        {
+            std::fprintf(stderr, "FAIL: an infinite wait was never ended by the watchdog (%u slices)\n", unsigned(fake::slices));
+            std::exit(1);
+        }
+        return ++fake::slices >= doneAtSlice ? VK_SUCCESS : VK_TIMEOUT;
+    }, 1, UINT64_MAX, "vkWaitForFences", "fixture", 1);
+}
+
+static void lose(bool confirmed, bool simulated)
+{
+    fake::deviceLost = true; fake::confirmed = confirmed; fake::simulated = simulated;
+}
+
+static void resetApp()
+{
+    fake::deviceLost = fake::confirmed = fake::simulated = fake::exiting = false;
+    fake::recoverySetting = true; fake::soakSetting = 0; fake::rebuildOk = true;
+    fake::rebuilds = fake::exits = fake::logouts = fake::quits = fake::relaunches = fake::restartPrompts = 0;
+    LLVulkanContext::instance().mXrHooked = false;
+    sGpuLossRecoveredAt.clear();
+    sGpuLostExitStarted = false;
+}
+
+static bool neverLeft() { return !fake::exits && !fake::logouts && !fake::quits && !fake::relaunches && !fake::restartPrompts; }
+
+int main()
+{
+    // ---- WATCHDOG ----
+    CHECK(vkHangVerdict(0, true) == VkHangVerdict::Wait);                         // inside the first slice
+    CHECK(vkHangVerdict(kVkHangSliceNs, true) == VkHangVerdict::GiveUp);
+    CHECK(vkHangVerdict(kVkHangSliceNs * (kVkHangSlices - 1), false) == VkHangVerdict::Wait);
+    CHECK(vkHangVerdict(kVkHangSliceNs * kVkHangSlices, false) == VkHangVerdict::Hang);
+    CHECK(kVkHangSliceNs * kVkHangSlices >= 30000000000ull);                      // a slow GPU frame is no hang
+    // a wait that ends is never a hang, however long it took
+    CHECK(infiniteWait(kVkHangSlices - 1) == VK_SUCCESS && fake::raised == 0);
+    // no progress for kVkHangSlices slices: the device is raised lost, once, as a hang (VK_TIMEOUT)
+    CHECK(infiniteWait(~0u) == VK_ERROR_DEVICE_LOST && fake::raised == 1 && fake::raisedWith == VK_TIMEOUT);
+    CHECK(fake::slices == kVkHangSlices);
+    // lost elsewhere meanwhile: give up, raise nothing
+    fake::lostAfterSlices = 2;
+    CHECK(infiniteWait(~0u) == VK_ERROR_DEVICE_LOST && fake::raised == 0 && fake::slices == 2);
+    fake::lostAfterSlices = ~0u;
+    // a finite wait passes straight through
+    fake::slices = 0;
+    CHECK(vkSlicedWait([](uint64_t) { ++fake::slices; return VK_TIMEOUT; }, 1, 1000, "vkWaitForFences", "f", 1) == VK_TIMEOUT
+          && fake::slices == 1 && fake::raised == 0);
+
+    LLAppViewer app;
+    // ---- REBUILD: a driver-reported loss is rebuilt in-session; the session never leaves ----
+    resetApp(); fake::now = 100;
+    lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 1 && !fake::deviceLost && neverLeft());
+    // a simulated loss too
+    fake::now = 110; lose(false, true);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 2 && neverLeft());
+    // a healthy frame does nothing
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 2 && neverLeft());
+    // a third loss inside the window is not rebuilt: the exit
+    fake::now = 120; lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 2 && fake::exits == 1);
+    // ... but after the window it is
+    resetApp(); fake::now = 0; lose(true, false); app.deviceLostTurn();
+    fake::now = 10; lose(true, false); app.deviceLostTurn();
+    fake::now = 10 + kGpuLossWindowSec + 1; lose(true, false); app.deviceLostTurn();
+    CHECK(fake::rebuilds == 3 && neverLeft());
+    // the recovery soak's simulated losses do not count against the window
+    resetApp(); fake::soakSetting = 1;
+    for (int i = 0; i < 5; ++i) { fake::now = 200 + i; lose(false, true); app.deviceLostTurn(); }
+    CHECK(fake::rebuilds == 5 && neverLeft());
+
+    // ---- REBUILD gates: no rebuild without the driver's report ----
+    // a 60 s hang verdict (raised by the watchdog, not by the driver) is never rebuilt
+    resetApp(); lose(false, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 0 && fake::exits == 1);
+    // VR: not rebuilt in place (#1551)
+    resetApp(); LLVulkanContext::instance().mXrHooked = true; lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 0 && fake::exits == 1);
+    // the setting off: the exit as before
+    resetApp(); fake::recoverySetting = false; lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 0 && fake::exits == 1);
+    // a rebuild that fails: the exit
+    resetApp(); fake::rebuildOk = false; lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 1 && fake::exits == 1);
+    // the viewer already exiting: nothing
+    resetApp(); fake::exiting = true; lose(true, false);
+    app.deviceLostTurn();
+    CHECK(fake::rebuilds == 0 && fake::exits == 0);
+    return failures ? 1 : 0;
+}

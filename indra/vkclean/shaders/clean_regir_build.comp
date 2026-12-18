@@ -1,0 +1,268 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+// vkclean -- WORLD-SPACE LIGHT RESERVOIR GRID BUILD (RenderVKLightGrid; LLCleanRendererVK
+// "c_light_regir", in the light pass after the clusters / froxels, before every consumer). One
+// invocation per cell of the clipmap (clean_regir.glsl: layout, targets, sampling, the
+// unbiasedness argument). The host wrote the header this frame (origins, R, N, seed, the changed-
+// light mask; reach + stats zeroed) behind the light uploads' barrier.
+//
+// Per cell, two walks over the frame's lights (a uniform loop: every lane takes light li at the
+// same time, so its record loads are broadcasts):
+//   1 the candidate count M and target sum W (+ the light's reach bit, one shared atomic per
+//     subgroup and light);
+//   2 M <= R: the candidate list (REGIR_CELL_EXACT); else R stratified samples of p_cell / W
+//     (u_r = (r + xi) / R of the cumulative sum, one xi per cell and frame).
+// The second walk recomputes the same target function, so its cumulative sum ends at W up to
+// float rounding: strata whose point lies past the end take the last candidate (the slot still
+// stores that light's own 1 / q).
+// TWO POPULATIONS (gl_WorkGroupID.y; clean_regir.glsl ReSTIR DI POPULATION): 0 = every light (the
+// RT reflection hits' grid, built while rs_cfg.z has RS_F_POP0), 1 = pass 15's light set (rsInSet,
+// rs_cfg.x slots, while RS_F_BUILT) -- the same cells, targets and sampling, a different set.
+
+#include "clean_lights_common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Lights { Light lights[]; };
+layout(std430, set = 0, binding = 1) readonly buffer Info   { LightInfo info; };
+#define REGIR_SET 0
+#define REGIR_BINDING 2
+#include "clean_regir.glsl"
+
+shared uint s_reach[8];
+shared uint s_lvcTag[LVC_SLOTS];
+shared uint s_lvcSlot[256];
+
+float regirLvcMapLoad(uint slot, uint t)
+{
+    const uint w = slot * (LVC_TEXELS / 2u) + (t >> 1u);
+    const uvec2 c = rg_cells[LVC_MAP_BASE + (w >> 1u)];
+    return unpackHalf2x16((w & 1u) == 0u ? c.x : c.y)[t & 1u];
+}
+
+// Conservative box-vs-LVC reach-map test (strictly stronger than per-pixel lvcMapBlocked):
+// returns true ONLY if every single point P in [lo, hi] is statically blocked from Lpos.
+bool regirLvcBoxBlocked(uint slot, vec3 Lpos, float soft, vec3 lo, vec3 hi)
+{
+    const vec3 closest = clamp(Lpos, lo, hi);
+    const float minDist = length(closest - Lpos);
+    if (!(minDist > 0.5) || soft > 0.05 * minDist) return false;
+    const float thresh = minDist * (1.0 - 0.08) - 0.05 - 2.0 * soft;
+    if (!(thresh > 0.0)) return false;
+
+    uint f0 = 0xFFFFFFFFu;
+    uint txMin = LVC_FACE_RES, txMax = 0u, tyMin = LVC_FACE_RES, tyMax = 0u;
+    [[unroll]] for (uint c = 0u; c < 8u; ++c)
+    {
+        const vec3 corner = vec3((c & 1u) != 0u ? hi.x : lo.x,
+                                 (c & 2u) != 0u ? hi.y : lo.y,
+                                 (c & 4u) != 0u ? hi.z : lo.z);
+        const vec3 d = corner - Lpos;
+        const vec3 a = abs(d);
+        uint face;
+        vec2 uv;
+        float ma;
+        if (a.x >= a.y && a.x >= a.z) { face = d.x < 0.0 ? 1u : 0u; uv = d.yz; ma = a.x; }
+        else if (a.y >= a.z)          { face = d.y < 0.0 ? 3u : 2u; uv = d.xz; ma = a.y; }
+        else                          { face = d.z < 0.0 ? 5u : 4u; uv = d.xy; ma = a.z; }
+        if (c == 0u) f0 = face;
+        else if (face != f0) return false;   // spans cube face seam: stay conservative
+        const vec2 t = clamp((uv / max(ma, 1e-20)) * 0.5 + 0.5, vec2(0.0), vec2(0.99999));
+        const uvec2 q = uvec2(t * float(LVC_FACE_RES));
+        txMin = min(txMin, q.x); txMax = max(txMax, q.x);
+        tyMin = min(tyMin, q.y); tyMax = max(tyMax, q.y);
+    }
+    if ((txMax - txMin + 1u) * (tyMax - tyMin + 1u) > 64u) return false;
+    const uint faceBase = f0 * (LVC_FACE_RES * LVC_FACE_RES);
+    for (uint ty = tyMin; ty <= tyMax; ++ty)
+    {
+        const uint rowBase = faceBase + ty * LVC_FACE_RES;
+        for (uint tx = txMin; tx <= txMax; ++tx)
+            if (!(regirLvcMapLoad(slot, rowBase + tx) < thresh)) return false;
+    }
+    return true;
+}
+
+void main()
+{
+    const uint lid = gl_LocalInvocationIndex;
+    const uint pop = gl_WorkGroupID.y;   // (uniform per workgroup)
+    const uint rsf = rg.rs_cfg.z;
+    if (pop == 0u ? (rsf & RS_F_POP0) == 0u : (rsf & RS_F_BUILT) == 0u) return;   // (whole workgroup)
+    if (lid < 8u) s_reach[lid] = 0u;
+    const uint count = min(uint(info.cam_pos.w), 256u);   // (the light SSBO holds MAX_VK_LIGHTS = 256)
+    const bool lvcReady = pop == 1u && (rsf & RS_F_LVC_READY) != 0u && rg_cells[LVC_HDR_BASE + 2u].x == 0u;
+    if (lvcReady)
+    {
+        for (uint k = lid; k < LVC_SLOTS; k += 64u)
+        {
+            const uvec2 w0 = rg_cells[LVC_SLOT_BASE + k * 4u];
+            s_lvcTag[k] = (w0.y & LVC_ST_VALID) != 0u ? w0.x : 0u;
+        }
+    }
+    barrier();
+    if (lvcReady)
+    {
+        for (uint li = lid; li < 256u; li += 64u)
+        {
+            uint slot = 0xFFFFFFFFu;
+            if (li < count && rsInSet(li) && !rsMoved(li))
+            {
+                const uint tag = lights[li].tex.w;
+                if (tag != 0u && lights[li].proj_origin.w < 0.5 && lights[li].proj_axis.y < 0.5
+                    && lights[li].pos_radius.w > 0.0)
+                {
+                    for (uint k = 0u; k < LVC_SLOTS; ++k)
+                    {
+                        if (s_lvcTag[k] != tag) continue;
+                        const uint sb = LVC_SLOT_BASE + k * 4u;
+                        const vec4 L = lights[li].pos_radius;
+                        const uvec2 w1 = rg_cells[sb + 1u], w2 = rg_cells[sb + 2u], w3 = rg_cells[sb + 3u];
+                        const bool same = all(equal(w1, floatBitsToUint(L.xy)))
+                                       && all(equal(w2, floatBitsToUint(vec2(L.z, L.w))));
+                        const bool clean = same && w3.x != w3.y && ((w3.x - w3.y) & 0xFFFFFFu) < 0x800000u;
+                        if (clean) slot = k;
+                        break;
+                    }
+                }
+            }
+            s_lvcSlot[li] = slot;
+        }
+        barrier();
+    }
+    const uint levels = regirLevels();
+    const uint R = pop == 0u ? regirRes() : rsSlots();
+    const uint cell = gl_GlobalInvocationID.x;
+    const bool live = cell < levels * REGIR_CELLS_PER_LEVEL;
+    vec3 lo = vec3(0.0), hi = vec3(0.0);
+    if (live)
+    {
+        regirCellBox(cell, lo, hi);
+        if (pop == 1u && (rsf & RS_F_LOOKUP_JITTER) != 0u)
+        {
+            // The jittered cell must retain proposal support for the UNMOVED
+            // receiver. Same box feeds counting, target sum and every slot/q.
+            // Population0 (reflection/GI) and all slot/window caps are unchanged.
+            const vec3 pad = vec3(0.5 * rg.origin[cell / REGIR_CELLS_PER_LEVEL].w);
+            lo -= pad; hi += pad;
+        }
+    }
+
+    // ---- walk 1: M, W, reach ----
+    const float lvcSoft = rg.rs_params.x;
+    float W = 0.0;
+    uint M = 0u;
+    for (uint li = 0u; li < count; ++li)
+    {
+        // (population 1: its light set only -- a uniform test, the walk stays uniform)
+        const bool inSet = pop == 0u || rsInSet(li);
+        float t = (live && inSet) ? regirCellTarget(li, lo, hi) : 0.0;
+        if (t > 0.0 && lvcReady && s_lvcSlot[li] != 0xFFFFFFFFu
+            && regirLvcBoxBlocked(s_lvcSlot[li], lights[li].pos_radius.xyz, lvcSoft, lo, hi))
+            t = 0.0;
+        if (t > 0.0) { W += t; ++M; }
+        if (pop == 0u && subgroupAny(t > 0.0) && subgroupElect()) atomicOr(s_reach[li >> 5u], 1u << (li & 31u));
+    }
+    // stats: one atomic per subgroup (every lane is still here)
+    {
+        const uint ne = subgroupAdd(M > 0u ? 1u : 0u);
+        const uint sm = subgroupAdd(M);
+        const uint mx = subgroupMax(M);
+        if (subgroupElect() && ne != 0u)
+        {
+            if (pop == 0u)
+            {
+                atomicAdd(rg.stat[0], ne);
+                atomicAdd(rg.stat[1], sm);
+                atomicMax(rg.stat[2], mx);
+            }
+            else
+            {
+                atomicAdd(rg.rs_stat[0], ne);
+                atomicAdd(rg.rs_stat[1], sm);
+                atomicMax(rg.rs_stat[2], mx);
+            }
+        }
+    }
+    barrier();
+    if (pop == 0u && lid < 8u && s_reach[lid] != 0u) atomicOr(rg.reach[lid], s_reach[lid]);
+    if (!live) return;
+
+    const uint base = pop == 0u ? cell * (R + 1u) : rsCellWord(cell);
+    if (M == 0u || !(W > 0.0) || !(W < 3.0e38))
+    {
+        rg_cells[base] = uvec2(0u, 0u);
+        return;
+    }
+
+    // ---- walk 2 ----
+    // An EXACT LIST whenever the candidates fit the slots (both populations). Population 1: pass 15
+    // evaluates the whole set (the cluster walk's exact RIS on a tighter list). Population 0 (the RT
+    // reflection / GI hits): regirHitLights evaluates a list of up to N picks itself and hands a longer
+    // one to the hit's exact light walk. The stratified draw below uses ONE xi per cell and frame, so
+    // every hit inside a cell shares that frame's slot set: with a few lights in reach, a light whose
+    // share of the cell is under 1 / R was in the slots one frame and gone the next, and every other
+    // light's slot count stepped with xi -- the whole cell (a world box, square in a mirror) switched
+    // its lighting and that light's shadow on and off together, frame to frame: the "grid of shadows
+    // flipping" no temporal filter converges on (the neighbourhood moves with the pixel). It stays only
+    // for cells reached by more than R lights.
+    if (M <= R)
+    {   // EXACT LIST: every candidate, weight 1
+        uint k = 0u;
+        for (uint li = 0u; li < count && k < M; ++li)
+        {
+            float t = (pop == 0u || rsInSet(li)) ? regirCellTarget(li, lo, hi) : 0.0;
+            if (t > 0.0 && lvcReady && s_lvcSlot[li] != 0xFFFFFFFFu
+                && regirLvcBoxBlocked(s_lvcSlot[li], lights[li].pos_radius.xyz, lvcSoft, lo, hi))
+                t = 0.0;
+            if (t > 0.0)
+            {
+                rg_cells[base + 1u + k] = uvec2(li, floatBitsToUint(1.0));
+                ++k;
+            }
+        }
+        rg_cells[base] = uvec2(k | REGIR_CELL_EXACT, floatBitsToUint(W));
+        return;
+    }
+    // Population 0's xi is STRATIFIED over the frames (regirCellXi: the cell's rotation + the build counter along a
+    // Kronecker step): a cell's R strata over consecutive frames cover each stratum's interval evenly instead of R
+    // independent offsets -- the reflection / GI hits under a busy cell (more than R lights) see its light CDF in
+    // strata over the frames as well as within one. Population 1 (pass 15's ReSTIR set) does too with RS_F_XI_STRAT
+    // (RenderVKReSTIRStratifiedXi), else it keeps its hashed xi.
+    uint rng = regirHash(cell ^ regirHash(rg.cfg.w + pop * 0x9E3779B9u));
+    // (RS_F_XI_STRAT) population 1 strides the same way, from its own rotation (not population 0's cell xi)
+    const float xi = pop == 0u ? regirCellXi(cell, rg.cfg.w)
+                   : (rg.rs_cfg.z & RS_F_XI_STRAT) != 0u ? regirCellXi(cell ^ 0x9E3779B9u, rg.cfg.w) : regirU01(rng);
+    const float strat = W / float(R);
+    uint r = 0u;
+    float cum = 0.0;
+    uint lastL = 0u;
+    float lastT = 0.0;
+    for (uint li = 0u; li < count && r < R; ++li)
+    {
+        float t = (pop == 0u || rsInSet(li)) ? regirCellTarget(li, lo, hi) : 0.0;
+        if (t > 0.0 && lvcReady && s_lvcSlot[li] != 0xFFFFFFFFu
+            && regirLvcBoxBlocked(s_lvcSlot[li], lights[li].pos_radius.xyz, lvcSoft, lo, hi))
+            t = 0.0;
+        if (!(t > 0.0)) continue;
+        cum += t;
+        lastL = li; lastT = t;
+        const float inv = W / t;
+        while (r < R && (float(r) + xi) * strat < cum)
+        {
+            rg_cells[base + 1u + r] = uvec2(li, floatBitsToUint(inv));
+            ++r;
+        }
+    }
+    if (!(lastT > 0.0))
+    {   // (walk 2 found nothing walk 1 did: rounding only -- an empty cell rather than stale slots)
+        rg_cells[base] = uvec2(0u, 0u);
+        return;
+    }
+    for (; r < R; ++r) rg_cells[base + 1u + r] = uvec2(lastL, floatBitsToUint(W / lastT));
+    rg_cells[base] = uvec2(min(M, REGIR_COUNT_MASK), floatBitsToUint(W));
+}

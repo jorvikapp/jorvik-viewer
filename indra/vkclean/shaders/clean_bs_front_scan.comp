@@ -1,0 +1,94 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+// vkclean -- SPLIT TRANSPARENCY, STAGE C SCAN (LLCleanBlendSplitVK::recordFrontScan):
+// Scans mFront[5] (F5 true front depth, R32F, reversed-Z, 0 = empty) over 32x32 pixel blocks
+// (2x2 tiles of 16x16, 4x4 tiles of 8x8) and builds:
+//   w[0..2]  (offset  0): AuxBase compacted indirect cmd  {active16Count, 4, 1} (0,0,0 when empty)
+//   w[3..5]  (offset 12): AuxLocal compacted indirect cmd {active16Count, 1, 1} (0,0,0 when empty; froxel mode)
+//   w[6..8]  (offset 24): AuxLocal 2D bbox indirect cmd   {maxTx16+1, maxTy16+1, 1} (non-froxel tiled fallback)
+//   w[12 .. 12 + tiles16X*tiles16Y - 1]: packed active 16x16 tiles: (tx16) | (ty16 << 14) | (qMask8x8 << 28)
+//   w[12 + tiles16X*tiles16Y ..]: 1-bit-per-16x16-tile occupancy bitmask for clean_bs_col_far.frag.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) uniform texture2D uFrontDepth;
+layout(std430, set = 0, binding = 1) buffer BsLightCmd
+{
+    uint w[];
+} out_buf;
+
+layout(push_constant) uniform Push
+{
+    uint width;
+    uint height;
+} pc;
+
+shared uint s_mask;
+
+void main()
+{
+    const uint lid = gl_LocalInvocationIndex;
+    if (lid == 0u) s_mask = 0u;
+    barrier();
+
+    const ivec2 res = ivec2(int(pc.width), int(pc.height));
+    const ivec2 base = ivec2(gl_GlobalInvocationID.xy) * 2;
+    bool hit = false;
+    if (base.x < res.x && base.y < res.y)
+    {
+        if (texelFetch(uFrontDepth, base, 0).r > 0.0) hit = true;
+        if (!hit && base.x + 1 < res.x && texelFetch(uFrontDepth, base + ivec2(1, 0), 0).r > 0.0) hit = true;
+        if (!hit && base.y + 1 < res.y && texelFetch(uFrontDepth, base + ivec2(0, 1), 0).r > 0.0) hit = true;
+        if (!hit && base.x + 1 < res.x && base.y + 1 < res.y
+            && texelFetch(uFrontDepth, base + ivec2(1, 1), 0).r > 0.0) hit = true;
+    }
+    if (hit)
+    {
+        const uint q = ((gl_LocalInvocationID.y >> 2u) << 2u) | (gl_LocalInvocationID.x >> 2u);
+        atomicOr(s_mask, 1u << q);
+    }
+    barrier();
+
+    if (lid == 0u && s_mask != 0u)
+    {
+        const uint tiles16X = (pc.width + 15u) >> 4u;
+        const uint tiles16Y = (pc.height + 15u) >> 4u;
+        const uint occBase = 12u + tiles16X * tiles16Y;
+        uint entries[4];
+        uint nAct = 0u;
+        uint maxTx16 = 0u;
+        uint maxTy16 = 0u;
+        for (uint by = 0u; by < 2u; ++by)
+        {
+            for (uint bx = 0u; bx < 2u; ++bx)
+            {
+                const uint row0 = (s_mask >> (by * 8u + bx * 2u)) & 3u;
+                const uint row1 = (s_mask >> (by * 8u + 4u + bx * 2u)) & 3u;
+                const uint qMask = row0 | (row1 << 2u);
+                if (qMask != 0u)
+                {
+                    const uint tx16 = gl_WorkGroupID.x * 2u + bx;
+                    const uint ty16 = gl_WorkGroupID.y * 2u + by;
+                    entries[nAct++] = (tx16 & 0x3FFFu) | ((ty16 & 0x3FFFu) << 14u) | (qMask << 28u);
+                    maxTx16 = max(maxTx16, tx16);
+                    maxTy16 = max(maxTy16, ty16);
+                    const uint bit = ty16 * tiles16X + tx16;
+                    atomicOr(out_buf.w[occBase + (bit >> 5u)], 1u << (bit & 31u));
+                }
+            }
+        }
+        const uint baseIdx = atomicAdd(out_buf.w[0], nAct);
+        atomicAdd(out_buf.w[3], nAct);
+        if (baseIdx == 0u)
+        {
+            out_buf.w[1] = 4u;
+            out_buf.w[2] = 1u;
+            out_buf.w[4] = 1u;
+            out_buf.w[5] = 1u;
+            out_buf.w[8] = 1u;
+        }
+        for (uint i = 0u; i < nAct; ++i)
+            out_buf.w[12u + baseIdx + i] = entries[i];
+        atomicMax(out_buf.w[6], maxTx16 + 1u);
+        atomicMax(out_buf.w[7], maxTy16 + 1u);
+    }
+}

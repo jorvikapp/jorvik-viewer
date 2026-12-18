@@ -1,0 +1,57 @@
+#version 450
+// vkclean -- MBOIT MOMENTS->SHADE DRAW VISIBILITY FILTER (RenderVKAlphaMBOIT; LLCleanAlphaMBOITVK).
+//
+// Zero-loss draw culling between full-resolution g_p2_mb_moments* and g_p2_mb_shade*:
+// mbMomentsMain() sets 1 bit per draw that produced >= 1 surviving moments fragment into the
+// per-(region, dsBit) bitset SSBO (mDrawVis). Before g_p2_mb_shade*, this kernel zeros
+// instanceCount in-place on mAlphaPickCmd (1S) and mAlpha2SCmd (2S) for every draw with 0
+// surviving moments fragments in the active regionMask, preserving exact gl_DrawID indices
+// and bsKeyMatch compatibility at 0 extra command-buffer VRAM.
+layout(local_size_x = 256) in;
+
+struct DrawCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+layout(std430, binding = 0) readonly buffer MbDrawVis   { uint bits[]; } vis;
+layout(std430, binding = 1) readonly buffer SplitCounts { uint counts[]; } split_ctr;
+layout(std430, binding = 2)          buffer Cmd1S       { DrawCmd cmds[]; } cmd_1s;
+layout(std430, binding = 3)          buffer Cmd2S       { DrawCmd cmds[]; } cmd_2s;
+
+layout(push_constant) uniform Push {
+    uint u_cap;          // per-region DrawCmd stride (= mBucketCap)
+    uint u_vis_stride;   // per-sublist uint32 stride (= mDrawVisCap, 1 uint32 per draw)
+    uint u_region_mask;  // bitmask of regions to filter (bit 0=preS, 1=preR, 2=postS, 3=postR)
+    uint u_pad;
+} pc;
+
+void main()
+{
+    const uint reg = gl_WorkGroupID.y;
+    if (reg >= 4u || ((pc.u_region_mask >> reg) & 1u) == 0u) return;
+    const uint n1 = min(split_ctr.counts[reg], pc.u_cap);
+    const uint n2 = min(split_ctr.counts[4u + reg], pc.u_cap);
+    const uint maxN = max(n1, n2);
+    if (maxN == 0u) return;
+    const uint regBase = reg * pc.u_cap;
+    const uint sub1Base = (reg * 2u) * pc.u_vis_stride;
+    const uint sub2Base = (reg * 2u + 1u) * pc.u_vis_stride;
+    const uint stride = gl_NumWorkGroups.x * 256u;
+    for (uint d = gl_GlobalInvocationID.x; d < maxN; d += stride)
+    {
+        if (d < n1 && d < pc.u_vis_stride)
+        {
+            if (vis.bits[sub1Base + d] == 0u)
+                cmd_1s.cmds[regBase + d].instanceCount = 0u;
+        }
+        if (d < n2 && d < pc.u_vis_stride)
+        {
+            if (vis.bits[sub2Base + d] == 0u)
+                cmd_2s.cmds[regBase + d].instanceCount = 0u;
+        }
+    }
+}

@@ -1,0 +1,308 @@
+// Silent UDP loss (2026-11-11): the real receive pump's ingress decisions from
+// lltransportreceivepump.h -- pollOne, the room predicates, the overflow drain, dropFull and the
+// publish routing at the end of processParsed -- over a fake socket ring, fake queues and arenas.
+// The circuit / decode half of processParsed is replaced by a stub that hands every datagram on.
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <limits>
+#include <map>
+#include <vector>
+
+typedef int32_t S32;
+typedef uint32_t U32;
+constexpr S32 NET_BUFFER_SIZE = 64;
+struct LLTransportSchema { uint32_t generation() const { return 1; } };
+@SCHEMA_ENTRY@;
+@RX_STATUS@;
+@PUBLISH_STATUS@;
+
+struct LLTransportEndpoint { uint32_t address = 0; uint16_t port = 0; };
+struct LLTransportSteadyUsec { uint64_t value = 0; };
+struct LLHost { U32 getAddress() const { return 0x0100007f; } U32 getPort() const { return 13000; } };
+
+// Datagram bytes: [0] reliable, [1] message number, [2..3] the sender's order tag.
+struct LLTransportEnvelope
+{
+    enum class Status { Complete, Malformed } status = Status::Malformed;
+    bool reliable = false;
+    uint32_t messageNumber = 0;
+    uint32_t tag = 0;
+};
+static LLTransportEnvelope llTransportParseEnvelope(const uint8_t* wire, std::size_t size, uint8_t*, std::size_t)
+{
+    LLTransportEnvelope e;
+    if (size < 4) return e;
+    e.status = LLTransportEnvelope::Status::Complete;
+    e.reliable = wire[0] != 0; e.messageNumber = wire[1]; e.tag = uint32_t(wire[2]) | (uint32_t(wire[3]) << 8);
+    return e;
+}
+
+struct LLPacketRing
+{
+    struct UDPProxySnapshot {};
+    enum class OwnerReceiveStatus { Delivered, WouldBlock, ConsumedDiscarded, Interrupted, Error };
+    struct Received { OwnerReceiveStatus status; S32 bytes; S32 nativeError; };
+    std::deque<std::vector<uint8_t>> kernel;   // the socket's receive buffer
+    unsigned reads = 0;
+    Received receivePacketOnce(int, char* out, const UDPProxySnapshot&)
+    {
+        ++reads;
+        if (kernel.empty()) return {OwnerReceiveStatus::WouldBlock, 0, 0};
+        const auto d = kernel.front(); kernel.pop_front();
+        for (std::size_t i = 0; i < d.size(); ++i) out[i] = char(d[i]);
+        return {OwnerReceiveStatus::Delivered, S32(d.size()), 0};
+    }
+    LLHost getLastSender() const { return {}; }
+    LLHost getLastReceivingInterface() const { return {}; }
+};
+
+struct LLTransportIngressEvent { uint64_t appSequence = 0; uint32_t messageNumber = 0, tag = 0; uint64_t arenaRecord = 0; };
+struct LLTransportDecodedView { uint32_t tag = 0; };
+struct LLTransportIngressScratch { uint32_t tag = 0; };
+
+// One record per message; capacity in records.
+struct LLTransportDecodedArena
+{
+    typedef uint64_t Record;
+    enum class Result { Ready, Full, Busy, Invalid };
+    std::size_t capacity = 4;
+    bool ready = true, initFails = false;
+    uint64_t next = 1;
+    std::map<uint64_t, uint32_t> live;
+    bool initialized() const { return ready; }
+    bool initialize(std::size_t, std::size_t) { if (initFails) return false; ready = true; return true; }
+    std::size_t maximumRecordBytes() const { return 1024; }
+    bool producerHasRoomForMaximumRecord() const { return ready && live.size() < capacity; }
+    bool view(Record r, LLTransportDecodedView& v) const
+    { auto it = live.find(r); if (it == live.end()) return false; v.tag = it->second; return true; }
+    Result tryCopy(const LLTransportDecodedView& v, Record& r)
+    { if (live.size() >= capacity) return Result::Full; r = next++; live[r] = v.tag; return Result::Ready; }
+    Result store(uint32_t tag, Record& r) { LLTransportDecodedView v; v.tag = tag; return tryCopy(v, r); }
+    bool commit(Record) { return true; }
+    bool release(Record r) { return live.erase(r) == 1; }
+};
+
+struct LLTransportIngressQueue
+{
+    std::size_t capacity = 4;
+    std::deque<LLTransportIngressEvent> items;
+    LLTransportIngressEvent staged{};
+    bool reserved = false;
+    bool producerHasRoom() const { return items.size() < capacity; }
+    LLTransportIngressEvent* reserveProducer() { if (!producerHasRoom() || reserved) return nullptr; reserved = true; staged = {}; return &staged; }
+    void cancelProducer() { reserved = false; }
+    bool publishProducer() { if (!reserved) return false; reserved = false; items.push_back(staged); return true; }
+    const LLTransportIngressEvent* peekConsumer() const { return items.empty() ? nullptr : &items.front(); }
+    bool releaseConsumer() { if (items.empty()) return false; items.pop_front(); return true; }
+    bool pendingOnConsumer(bool& pending) const { pending = !items.empty(); return true; }
+};
+template<class T, std::size_t N> struct LLTransportSpscQueue : LLTransportIngressQueue {};
+
+struct LLTransportCircuitState
+{
+    unsigned cancelled = 0;
+    void cancelReceive(uint64_t) { ++cancelled; }
+};
+
+// A publish that succeeds when the given queue and arena have room (Backpressure otherwise), unless
+// the fixture forces Backpressure: a race the room check before the read cannot see.
+static bool gForceBackpressure = false;
+template<class Arena, class Queue>
+static LLTransportPublishStatus llTransportPublishDecoded(LLTransportCircuitState&, uint64_t, LLTransportSteadyUsec,
+    uint32_t, std::atomic<bool>&, LLTransportIngressScratch& scratch, Arena& arena, Queue& events,
+    LLTransportIngressEvent event)
+{
+    if (gForceBackpressure || !events.producerHasRoom() || !arena.producerHasRoomForMaximumRecord())
+        return LLTransportPublishStatus::Backpressure;
+    if (arena.store(scratch.tag, event.arenaRecord) != LLTransportDecodedArena::Result::Ready)
+        return LLTransportPublishStatus::Backpressure;
+    LLTransportIngressEvent* slot = events.reserveProducer();
+    *slot = event;
+    events.publishProducer();
+    return LLTransportPublishStatus::Published;
+}
+
+struct LLTransportReceivePump
+{
+    struct AffectedCircuit { bool valid = false; };
+@DROP_SLOTS@
+    LLTransportReceivePump(LLPacketRing& ring, LLTransportCircuitState& circuits, LLTransportDecodedArena& arena,
+                           LLTransportIngressQueue& events, std::atomic<bool>& poisoned,
+                           const LLTransportSchemaEntry* schemas, std::size_t count)
+        : mRing(ring), mCircuits(circuits), mArena(arena), mEvents(events), mPoisoned(poisoned),
+          mSchemas(schemas), mSchemaCount(count) {}
+
+@POLL@
+
+@INGRESS_ROOM@
+
+@DRAIN@
+
+    // Stand-in for the circuit / decode half of processParsed: every datagram is a new
+    // application message; then the real publish routing.
+    LLTransportRxStatus processParsed(const LLTransportEnvelope& envelope, LLTransportEndpoint, LLTransportEndpoint,
+                                      uint32_t, uint64_t, LLTransportSteadyUsec steadyNow, uint64_t, uint16_t) noexcept
+    {
+        struct { uint64_t reservation = 7; } receive;
+        const LLTransportSchemaEntry* entry = findSchema(envelope.messageNumber);
+        static const LLTransportSchema schema;
+        static const LLTransportSchemaEntry fallback{0, &schema, false, false};
+        if (!entry || !entry->schema) entry = &fallback;
+        mScratch.tag = envelope.tag;
+        LLTransportIngressEvent event;
+        event.appSequence = mNextAppSequence; event.messageNumber = envelope.messageNumber; event.tag = envelope.tag;
+@ROUTE@
+    }
+
+@INCREMENT@
+@MAIN_ROOM@
+@OVERFLOW_EMPTY@
+@OVERFLOW_ROOM@
+@NOTE_FULL@
+@DROP_FULL@
+@FIND_SCHEMA@
+
+    LLPacketRing& mRing;
+    LLTransportCircuitState& mCircuits;
+    LLTransportDecodedArena& mArena;
+    LLTransportIngressQueue& mEvents;
+    std::atomic<bool>& mPoisoned;
+    const LLTransportSchemaEntry* mSchemas;
+    std::size_t mSchemaCount;
+    std::array<uint8_t, NET_BUFFER_SIZE> mWire{}, mExpanded{};
+    LLTransportIngressScratch mScratch{};
+    S32 mLastReceiveNativeError = 0;
+    AffectedCircuit mAffectedCircuit{};
+    std::atomic<uint64_t> mIngressDroppedReliable{0}, mIngressDroppedUnreliable{0}, mIngressBacklogEpisodes{0};
+    std::array<std::atomic<uint64_t>, kIngressDropSlots> mIngressDropsReliableBy{}, mIngressDropsUnreliableBy{};
+    std::atomic<bool> mBacklogWakeWanted{false};
+    bool mBacklogged = false;
+    static constexpr std::size_t kOverflowArenaBytes = 16u * 1024u * 1024u;
+    LLTransportDecodedArena mOverflowArena;
+    LLTransportSpscQueue<LLTransportIngressEvent, 16384> mOverflowEvents;
+    uint32_t mOverflowInitRetry = 0;
+    std::atomic<uint64_t> mOverflowPending{0}, mIngressOverflowEvents{0};
+    uint64_t mNextAppSequence = 1, mLastPublishedAppSequence = 0;
+    bool mControlPending = false, mControlTrailerEffects = false;
+};
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+struct Fixture
+{
+    LLPacketRing ring;
+    LLTransportCircuitState circuits;
+    LLTransportDecodedArena arena;
+    LLTransportIngressQueue events;
+    std::atomic<bool> poisoned{false};
+    LLTransportSchema schema;
+    LLTransportSchemaEntry schemas[2]{{5, &schema, false, false}, {9, &schema, false, false}};
+    LLTransportReceivePump pump{ring, circuits, arena, events, poisoned, schemas, 2};
+    LLPacketRing::UDPProxySnapshot proxy;
+    uint32_t nextTag = 0;
+    Fixture(std::size_t mainCap, std::size_t overflowCap)
+    {
+        arena.capacity = events.capacity = mainCap;
+        pump.mOverflowArena.capacity = pump.mOverflowEvents.capacity = overflowCap;
+        pump.mOverflowArena.ready = false;   // allocated the first time main falls behind
+    }
+    void send(bool reliable = false, uint8_t message = 5)
+    {
+        const uint32_t tag = nextTag++;
+        ring.kernel.push_back({uint8_t(reliable), message, uint8_t(tag), uint8_t(tag >> 8)});
+    }
+    LLTransportRxStatus poll() { return pump.pollOne(3, proxy, 1, LLTransportSteadyUsec{1}); }
+    // Main reads one message off its ingress (and frees its arena record).
+    bool mainTake(uint32_t& tag)
+    {
+        const LLTransportIngressEvent* e = events.peekConsumer();
+        if (!e) return false;
+        tag = e->tag; arena.release(e->arenaRecord); events.releaseConsumer();
+        return true;
+    }
+    uint64_t drops() const { return pump.mIngressDroppedReliable.load() + pump.mIngressDroppedUnreliable.load(); }
+};
+
+int main()
+{
+    // Main has room: read and published straight to main.
+    {
+        Fixture f(4, 4);
+        f.send();
+        CHECK(f.poll() == LLTransportRxStatus::Published && f.events.items.size() == 1 && f.pump.mOverflowEvents.items.empty());
+    }
+    // Main full, the overflow has room: the owner keeps reading, the message goes to the overflow;
+    // a later one goes there too even after main frees a slot (order), and the drain hands them over in order.
+    {
+        Fixture f(2, 4);
+        for (int i = 0; i < 4; ++i) f.send();
+        CHECK(f.poll() == LLTransportRxStatus::Published && f.poll() == LLTransportRxStatus::Published);
+        CHECK(f.poll() == LLTransportRxStatus::Published && f.pump.mOverflowEvents.items.size() == 1);
+        uint32_t tag = 99;
+        CHECK(f.mainTake(tag) && tag == 0);
+        CHECK(f.poll() == LLTransportRxStatus::Published && f.pump.mOverflowEvents.items.size() == 2);
+        uint32_t moved = 0;
+        CHECK(f.pump.drainOverflowOnOwner(moved) && moved == 1 && f.pump.mOverflowEvents.items.size() == 1);
+        std::vector<uint32_t> order;
+        while (f.mainTake(tag)) order.push_back(tag);
+        CHECK(f.pump.drainOverflowOnOwner(moved) && moved == 1);
+        while (f.mainTake(tag)) order.push_back(tag);
+        CHECK((order == std::vector<uint32_t>{1, 2, 3}) && f.drops() == 0);
+    }
+    // Main and the overflow both full: nothing is read (the datagram waits in the kernel buffer),
+    // Backlogged, one backlog episode, main asked to wake the owner when it frees a slot.
+    {
+        Fixture f(1, 1);
+        for (int i = 0; i < 3; ++i) f.send();
+        CHECK(f.poll() == LLTransportRxStatus::Published && f.poll() == LLTransportRxStatus::Published);
+        const unsigned reads = f.ring.reads;
+        CHECK(f.poll() == LLTransportRxStatus::Backlogged && f.poll() == LLTransportRxStatus::Backlogged);
+        CHECK(f.ring.reads == reads && f.ring.kernel.size() == 1);
+        CHECK(f.pump.mIngressBacklogEpisodes.load() == 1 && f.pump.mBacklogWakeWanted.load() && f.drops() == 0);
+    }
+    // The overflow cannot be allocated: backlogged, never read and lost.
+    {
+        Fixture f(1, 4);
+        f.pump.mOverflowArena.initFails = true;
+        f.send(); f.send();
+        CHECK(f.poll() == LLTransportRxStatus::Published);
+        CHECK(f.poll() == LLTransportRxStatus::Backlogged && f.ring.kernel.size() == 1 && f.drops() == 0);
+    }
+    // A publish refused after the read (a race the room check cannot see) is a counted drop,
+    // by reliability and by message, never silent.
+    {
+        Fixture f(4, 4);
+        gForceBackpressure = true;
+        f.send(false, 5); f.send(true, 9); f.send(true, 77);
+        CHECK(f.poll() == LLTransportRxStatus::DataFull && f.poll() == LLTransportRxStatus::DataFull
+              && f.poll() == LLTransportRxStatus::DataFull);
+        gForceBackpressure = false;
+        CHECK(f.pump.mIngressDroppedUnreliable.load() == 1 && f.pump.mIngressDroppedReliable.load() == 2);
+        CHECK(f.pump.mIngressDropsUnreliableBy[0].load() == 1 && f.pump.mIngressDropsReliableBy[1].load() == 1);
+        CHECK(f.pump.mIngressDropsReliableBy[f.pump.kIngressDropSlots - 1].load() == 1);   // unknown message
+    }
+    // A login burst against a stalled main: every datagram arrives at main, in order, none dropped.
+    {
+        Fixture f(3, 5);
+        const uint32_t total = 200;
+        for (uint32_t i = 0; i < total; ++i) f.send(i % 3 == 0);
+        std::vector<uint32_t> got;
+        for (int turn = 0; turn < 10000 && got.size() < total; ++turn)
+        {
+            for (int k = 0; k < 4; ++k) f.poll();             // the owner reads what it can keep
+            uint32_t moved = 0;
+            CHECK(f.pump.drainOverflowOnOwner(moved));
+            uint32_t tag = 0;
+            if (turn % 3 == 0 && f.mainTake(tag)) got.push_back(tag);   // main slower than the network
+        }
+        bool ordered = got.size() == total;
+        for (uint32_t i = 0; ordered && i < total; ++i) ordered = got[i] == i;
+        CHECK(ordered && f.drops() == 0 && !f.poisoned.load());
+    }
+    return failures ? 1 : 0;
+}

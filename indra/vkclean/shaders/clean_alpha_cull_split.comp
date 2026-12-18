@@ -1,0 +1,504 @@
+#version 450
+// vkclean -- Hardware backface culling 1S/2S partitioner & Blend-Split per-class pre-filter
+// for order-independent alpha passes (g_bs_pick, g_bs_front, g_p2_mb_moments*, g_p2_mb_shade*, g_av_alpha_depth).
+//
+// Reads the 4 finalized back-to-front alpha lists (after clean_alpha_sort*.comp and optional
+// clean_occl2.comp Hi-Z compaction) in REVERSE (front-to-back) and partitions each list into:
+//   - out_1s[reg * u_cap .. +count1S) : single-sided draws (hardware VK_CULL_MODE_BACK_BIT)
+//   - out_2s[reg * u_cap .. +count2S) : double-sided / HUD / RezFX-back draws (VK_CULL_MODE_NONE)
+//   - out_front_1s[...] (when SPLIT_REFL_ONLY): matte-filtered copy of out_1s with instanceCount = 0
+//     on non-reflective draws, preserving exact gl_DrawID indices against out_1s.
+//   - out_bs_pick[listIdx * u_cap .. +count] (when SPLIT_BS_PICK): pre-filtered per-class (qualifying vs
+//     fallback) x 1S/2S x 4-region front-to-back lists for g_bs_pick (and compacted in-place by
+//     clean_bs_pick_compact.comp for g_bs_front), dropping dead draws (water, invisiprim, maxA < 1/255,
+//     cutoff-dead, untextured gbufOpaque, non-reflective in reflOnly) and per-class ineligible draws
+//     (faint fallback-only draws from qualifying; untextured always-qualifying draws from fallback).
+//
+// 4 workgroups (gl_WorkGroupID.x = region 0..3):
+//   0 = pre-water static  (cmd_pre_s,  counters[2])
+//   1 = pre-water rigged  (cmd_pre_r,  counters[5])
+//   2 = post-water static (cmd_post_s, counters[6])
+//   3 = post-water rigged (cmd_post_r, counters[7])
+//
+// OutCounts layout (48 uints):
+//   [0..3]   : full 1S counts (MBOIT / av_alpha_depth / fallback)
+//   [4..7]   : full 2S counts (MBOIT / av_alpha_depth / fallback)
+//   [8..11]  : BS Pick Qualifying 1S counts (listIdx 0..3)
+//   [12..15] : BS Pick Qualifying 2S counts (listIdx 4..7)
+//   [16..19] : BS Pick Fallback   1S counts (listIdx 8..11)
+//   [20..23] : BS Pick Fallback   2S counts (listIdx 12..15)
+//   [24..39] : reserved for clean_bs_pick_compact.comp winner counts
+//   [40..43] : BlendOpaqueGBuffer 1S counts (SPLIT_GBUF_ONLY)
+//   [44..47] : BlendOpaqueGBuffer 2S counts (SPLIT_GBUF_ONLY)
+// Shared memory: 3 * 256 * 4 = 3072 B. Push constants: 16 B.
+layout(local_size_x = 256) in;
+
+struct DrawCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+struct Instance {
+    mat4 model_matrix;
+    vec4 aabb_min;
+    vec4 aabb_max;
+    vec4 tint;
+    mat4 uv_matrix;
+    uint lod_group_id;
+    uint material_id;
+    uint flags;
+    uint skin_id;
+    vec4 spin_axis;
+    vec4 spin_pivot;
+};
+
+struct Material {
+    uvec2 base_color_handle;
+    uvec2 normal_handle;
+    uvec2 mr_handle;
+    uvec2 emissive_handle;
+    vec4  base_color_factor;
+    vec4  emissive_factor;
+    vec4  spec_color_gloss;
+    float metallic_factor;
+    float roughness_factor;
+    float alpha_cutoff;
+    uint  flags;
+};
+
+layout(std430, binding = 0) readonly  buffer Instances  { Instance instances[]; };
+layout(std430, binding = 1) readonly  buffer Counters   { uint counters[]; };
+layout(std430, binding = 2) readonly  buffer CmdPreS    { DrawCmd cmd_pre_s[]; };
+layout(std430, binding = 3) readonly  buffer CmdPreR    { DrawCmd cmd_pre_r[]; };
+layout(std430, binding = 4) readonly  buffer CmdPostS   { DrawCmd cmd_post_s[]; };
+layout(std430, binding = 5) readonly  buffer CmdPostR   { DrawCmd cmd_post_r[]; };
+layout(std430, binding = 6) readonly  buffer Materials  { Material materials[]; };
+layout(std430, binding = 7) writeonly buffer Out1S      { DrawCmd out_1s[]; };
+layout(std430, binding = 8) writeonly buffer Out2S      { DrawCmd out_2s[]; };
+layout(std430, binding = 9) writeonly buffer OutFront1S { DrawCmd out_front_1s[]; };
+layout(std430, binding = 10) writeonly buffer OutCounts { uint out_counts[]; };
+// Stream A: per-class (qual/fallback) x 1S/2S x 4-region pre-filtered lists for g_bs_pick / g_bs_front.
+layout(std430, binding = 11) writeonly buffer OutBsPick { DrawCmd out_bs_pick[]; };
+// Stream D: BlendOpaqueGBuffer filtered front-to-back 1S/2S lists (SPLIT_GBUF_ONLY).
+layout(std430, binding = 12) writeonly buffer OutGbuf1S { DrawCmd out_gbuf_1s[]; };
+layout(std430, binding = 13) writeonly buffer OutGbuf2S { DrawCmd out_gbuf_2s[]; };
+
+layout(push_constant) uniform Push {
+    uint  u_cap;        // per-region DrawCmd stride (= mBucketCap)
+    uint  u_flags;      // bit 0: SPLIT_REFL_ONLY, bit 1: SPLIT_KEEP_RIG_FRONT,
+                        // bit 2: SPLIT_BS_PICK, bit 3: SPLIT_BLEND_GBUF, bit 4: SPLIT_HL_ALPHA,
+                        // bit 5: SPLIT_GBUF_ONLY
+    float u_front_a;    // bs.knobs.x (front min alpha)
+    float u_front_r;    // bs.knobs.y (front min alpha of a reflective layer)
+} pc;
+
+const uint SPLIT_REFL_ONLY        = 1u;
+const uint SPLIT_KEEP_RIG_FRONT   = 2u;
+const uint SPLIT_BS_PICK          = 4u;
+const uint SPLIT_BLEND_GBUF       = 8u;
+const uint SPLIT_HL_ALPHA         = 16u;
+const uint SPLIT_GBUF_ONLY        = 32u;
+const uint SPLIT_MB_WORLD_STATIC  = 64u;
+const uint MAT_NO_OPAQUE_ALPHA    = 0x01000000u; // Material.flags bit 24: scanned base tex maxAlpha < 252
+const uint MAT_ALPHA_ALL_255      = 0x02000000u; // Material.flags bit 25: scanned base tex minAlpha == 255
+const uint MAT_ALPHA_MIN_128      = 0x04000000u; // Material.flags bit 26: scanned base tex minAlpha >= 128 (BC-safe)
+const uint MAT_ALPHA_MAX_LT128    = 0x08000000u; // Material.flags bit 27: scanned base tex maxAlpha < 128 (BC-safe)
+const uint MAT_ALPHA_ALL_ZERO     = 0x10000000u; // Material.flags bit 28: scanned base tex maxAlpha == 0
+
+bool avatarDepthFace(uint flags)
+{
+    return (flags & 8u) == 0u && ((((flags & 1u) != 0u) && (flags & 524288u) == 0u) || (flags & 512u) != 0u);
+}
+
+float matMinTexA(uint mflags)
+{
+    if ((mflags & 1u) == 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_ALL_255) != 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_MIN_128) != 0u) return 128.0 / 255.0;
+    return 0.0;
+}
+
+float matMaxTexA(uint mflags)
+{
+    if ((mflags & 1u) == 0u) return 1.0;
+    if ((mflags & MAT_ALPHA_ALL_ZERO) != 0u) return 0.0;
+    if ((mflags & MAT_ALPHA_MAX_LT128) != 0u) return 127.0 / 255.0;
+    if ((mflags & MAT_NO_OPAQUE_ALPHA) != 0u) return 251.0 / 255.0;
+    return 1.0;
+}
+
+// Exact conservative match with clean_draw.frag (decodeSurface, mbMomentsMain, bsFrontSurface,
+// bsShade, bsPickMain), clean_prepass_blend.frag, and gmdx_rezfx.glsl (rezfxBack):
+// Returns true for any draw whose backfaces (!gl_FrontFacing) can survive the fragment shader:
+//   - double-sided (bit 8 = 256u) or HUD (bit 3 = 8u), OR
+//   - non-rigged dying RezFX (REZFX_DYING 0x00400000u + non-zero slot in bits 23..31: disintegrate/shatter), OR
+//   - non-rigged 3D printer hidden-pool RezFX (0xC0000000u, not dying; conservative guard).
+// Any draw returning false unconditionally discards !gl_FrontFacing in every alpha fragment shader,
+// so hardware VK_CULL_MODE_BACK_BIT is 100% bit-identical to VK_CULL_MODE_NONE + FS discard.
+bool alphaDoubleSided(uint flags)
+{
+    if ((flags & (256u | 8u)) != 0u) return true;
+    if ((flags & 1u) == 0u)
+    {
+        if ((flags & 0x00400000u) != 0u && (flags & 0xFF800000u) != 0u) return true;
+        if ((flags & 0xC0400000u) == 0xC0000000u) return true;
+    }
+    return false;
+}
+
+// Conservative superset of clean_draw.frag bsPickReflects (= clean_alpha_sort.comp matMayReflect).
+bool matMayReflect(Material m)
+{
+    if (((m.flags >> 8u) & 0xFFu) != 0u) return false;
+    if ((m.flags & 64u) != 0u)
+        return m.metallic_factor > 0.05 || m.roughness_factor < 0.7 || (m.flags & 4u) != 0u;
+    return m.spec_color_gloss.a > 0.0 || ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0)
+        || ((m.flags & 2u) != 0u && (m.flags & 128u) == 0u);
+}
+
+// Strict subset of clean_draw.frag bsPickReflects: returns true ONLY when every texel of an
+// untextured material is guaranteed reflective (no texture-dependent drop possible).
+float srgbChanToLin(float c)
+{
+    return c <= 0.04045 ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4);
+}
+
+bool matAlwaysReflects(Material m, uint instFlags)
+{
+    if ((instFlags & (8u | 4096u)) != 0u) return false;   // HUD or fullbright (conservative)
+    if (((m.flags >> 8u) & 0xFFu) != 0u) return false;    // glowing
+    if ((m.flags & 64u) != 0u)
+        return m.roughness_factor < 0.5 || (m.metallic_factor > 0.5 && (m.flags & 4u) == 0u);
+    if ((m.flags & 4u) != 0u) return false;               // specular map can zero env/spec
+    if ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0) return true;
+    if ((m.flags & 2u) != 0u) return false;               // legacy normal alpha can zero gloss
+    if (m.spec_color_gloss.a > 0.0)
+    {
+        const vec3 slin = vec3(srgbChanToLin(m.spec_color_gloss.r),
+                               srgbChanToLin(m.spec_color_gloss.g),
+                               srgbChanToLin(m.spec_color_gloss.b));
+        if (dot(slin, vec3(0.2126, 0.7152, 0.0722)) > 0.025) return true;
+    }
+    return false;
+}
+
+bool drawMayReflect(uint instId)
+{
+    const uint mid = instances[instId].material_id;
+    return mid < uint(materials.length()) && matMayReflect(materials[mid]);
+}
+
+// Exact conservative match with clean_blend_depth_rule.glsl blendDepthKeeps() at kBlendDepthAlpha = 0.99:
+// Drops any draw guaranteed to discard every fragment in BlendOpaqueGBuffer pre-pass / G-buffer / g_term_tri:
+//   - water (2048u), invisiprim (65536u), REZFX_DYING (0x00400000u)
+//   - base_color_factor.a * tint.a < 0.9899 (exact match with clean_vs_inst.comp VSI_BLEND_OPAQUE_SKIP)
+//   - alpha_cutoff >= 0.0 && base_color_factor.a * tint.a < alpha_cutoff
+//   - MAT_NO_OPAQUE_ALPHA (scanned in-memory base tex maxAlpha < 252 -> tex.a <= 251/255)
+bool blendGbufEligible(uint instId)
+{
+    if (instId >= uint(instances.length())) return true;
+    const Instance inst = instances[instId];
+    if ((inst.flags & (2048u | 65536u | 0x00400000u)) != 0u) return false;
+    const uint mid = inst.material_id;
+    if (mid < uint(materials.length()))
+    {
+        const Material m = materials[mid];
+        const float maxA = m.base_color_factor.a * inst.tint.a * matMaxTexA(m.flags);
+        if (maxA < 0.9899) return false;
+        if (m.alpha_cutoff >= 0.0 && maxA < m.alpha_cutoff) return false;
+    }
+    else
+    {
+        if (inst.tint.a < 0.9899) return false;
+    }
+    return true;
+}
+
+// Exact match with clean_blend_depth_rule.glsl blendDepthKeeps():
+// !gl_FrontFacing is unconditionally discarded unless double-sided (256u) or HUD (8u).
+bool blendGbufDoubleSided(uint instId)
+{
+    return (instId >= uint(instances.length())) || ((instances[instId].flags & (256u | 8u)) != 0u);
+}
+
+DrawCmd loadSrc(uint reg, uint idx)
+{
+    if (reg == 0u) return cmd_pre_s[idx];
+    if (reg == 1u) return cmd_pre_r[idx];
+    if (reg == 2u) return cmd_post_s[idx];
+    return cmd_post_r[idx];
+}
+
+shared uint s_scan[256];
+shared uint s_scanQ[256];
+shared uint s_scanF[256];
+
+void main()
+{
+    const uint reg = gl_WorkGroupID.x;
+    if (reg >= 4u) return;
+    const uint lid = gl_LocalInvocationID.x;
+    const uint ctr_slot = reg == 0u ? 2u : reg == 1u ? 5u : reg == 2u ? 6u : 7u;
+    const uint n = min(counters[ctr_slot], pc.u_cap);
+    const uint reg_base = reg * pc.u_cap;
+
+    if ((pc.u_flags & SPLIT_GBUF_ONLY) != 0u)
+    {
+        // Filtered front-to-back 1S/2S partition for BlendOpaqueGBuffer (pre-pass / g_term_tri / G-buffer).
+        // Writes out_gbuf_1s / out_gbuf_2s and out_counts[40..43] (1S) / out_counts[44..47] (2S) only.
+        uint off1 = 0u;
+        uint off2 = 0u;
+        for (uint base = 0u; base < n; base += 256u)
+        {
+            const uint idx = base + lid;
+            DrawCmd c;
+            bool keep = false;
+            bool ds = false;
+            uint packed = 0u;
+            if (idx < n)
+            {
+                // Reverse index: back-to-front input -> front-to-back output for Early-Z / Hi-Z rejection.
+                c = loadSrc(reg, n - 1u - idx);
+                keep = blendGbufEligible(c.firstInstance);
+                if (keep)
+                {
+                    ds = blendGbufDoubleSided(c.firstInstance);
+                    packed = ds ? 0x10000u : 1u;
+                }
+            }
+            s_scan[lid] = packed;
+            barrier();
+            for (uint step = 1u; step < 256u; step <<= 1u)
+            {
+                const uint add = lid >= step ? s_scan[lid - step] : 0u;
+                barrier();
+                s_scan[lid] += add;
+                barrier();
+            }
+            const uint ex = s_scan[lid] - packed;
+            if (keep)
+            {
+                if (!ds)
+                {
+                    const uint dst = reg_base + off1 + (ex & 0xFFFFu);
+                    out_gbuf_1s[dst] = c;
+                }
+                else
+                {
+                    const uint dst = reg_base + off2 + (ex >> 16u);
+                    out_gbuf_2s[dst] = c;
+                }
+            }
+            const uint tot = s_scan[255];
+            off1 += tot & 0xFFFFu;
+            off2 += tot >> 16u;
+            barrier();
+        }
+        if (lid == 0u)
+        {
+            out_counts[40u + reg] = off1;
+            out_counts[44u + reg] = off2;
+        }
+        return;
+    }
+
+    const bool refl_only       = (pc.u_flags & SPLIT_REFL_ONLY) != 0u;
+    const bool keep_rig_front  = (pc.u_flags & SPLIT_KEEP_RIG_FRONT) != 0u;
+    const bool write_front     = refl_only && (!keep_rig_front || (reg != 1u && reg != 3u));
+    const bool do_bs_pick      = (pc.u_flags & SPLIT_BS_PICK) != 0u;
+    const bool blend_gbuf      = (pc.u_flags & SPLIT_BLEND_GBUF) != 0u;
+    const bool hl_alpha        = (pc.u_flags & SPLIT_HL_ALPHA) != 0u;
+    const bool mb_world_static = (pc.u_flags & SPLIT_MB_WORLD_STATIC) != 0u && (reg == 0u || reg == 2u);
+    const uint inst_len = uint(instances.length());
+    const uint mat_len  = uint(materials.length());
+
+    uint off1 = 0u, off2 = 0u;
+    uint offQ1 = 0u, offQ2 = 0u;
+    uint offF1 = 0u, offF2 = 0u;
+
+    for (uint base = 0u; base < n; base += 256u)
+    {
+        const uint idx = base + lid;
+        DrawCmd c;
+        bool ds = false;
+        bool keepOut = false;
+        bool bsQual = false;
+        bool bsFb = false;
+        uint packed = 0u;
+        uint packedQ = 0u;
+        uint packedF = 0u;
+        if (idx < n)
+        {
+            // Reverse index: back-to-front input -> front-to-back output for Early-Z / Hi-Z rejection.
+            c = loadSrc(reg, n - 1u - idx);
+            if (c.instanceCount > 0u)
+            {
+                const bool instOk = c.firstInstance < inst_len;
+                if (!instOk)
+                {
+                    ds = true;
+                    keepOut = true;
+                    bsQual = do_bs_pick;
+                    bsFb = do_bs_pick;
+                }
+                else
+                {
+                    const Instance inst = instances[c.firstInstance];
+                    const uint fl = inst.flags;
+                    ds = alphaDoubleSided(fl);
+                    const bool water = (fl & 2048u) != 0u;
+                    const bool hud   = (fl & 8u) != 0u;
+                    const bool invis = (fl & 65536u) != 0u && !hl_alpha;
+                    const bool mbDropAv = mb_world_static && (avatarDepthFace(fl) || (fl & 1u) != 0u);
+                    if (!water && !invis)
+                    {
+                        const uint mid = inst.material_id;
+                        if (mid < mat_len)
+                        {
+                            const Material m = materials[mid];
+                            const bool hasTex  = (m.flags & 1u) != 0u;
+                            const bool notTerr = (fl & 32u) == 0u;
+                            const bool noRez   = (fl >> 23u) == 0u;   // rezfxSlotOf(fl) == 0u
+                            const float faceA  = m.base_color_factor.a * inst.tint.a;
+                            const float minA   = faceA * matMinTexA(m.flags);
+                            const float maxA   = faceA * matMaxTexA(m.flags);
+                            // Exact unscaled cutoff test (bsFrontRule) vs mip-coverage-safe test (mbMomentsMain/bsShade).
+                            const bool cutoffDeadUnscaled = notTerr && m.alpha_cutoff >= 0.0 && !(maxA >= m.alpha_cutoff);
+                            const bool cutoffDeadScaled   = notTerr && !hl_alpha && m.alpha_cutoff >= 0.0
+                                                         && (!hasTex ? !(maxA >= m.alpha_cutoff)
+                                                                     : (maxA <= 0.0 && m.alpha_cutoff > 0.0));
+                            const bool glowing = ((m.flags >> 8u) & 0xFFu) != 0u;
+                            const bool isPbr   = (m.flags & 64u) != 0u;
+                            const bool glareCapable = !isPbr && faceA >= (1.0 / 255.0)
+                                                   && (m.spec_color_gloss.a > 0.0
+                                                       || ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0));
+                            const bool deadTransparent = !hl_alpha && notTerr && (fl & 2u) != 0u
+                                                      && maxA < (1.0 / 255.0) && !glowing && !glareCapable;
+                            const bool gbufOpaque = blend_gbuf && !hl_alpha && notTerr && noRez
+                                                 && (fl & (65536u | 0x00400000u)) == 0u
+                                                 && minA >= 0.995
+                                                 && (m.alpha_cutoff < 0.0 || minA >= m.alpha_cutoff);
+
+                            // Filter dead draws + worn-rigid attachments (when SPLIT_MB_WORLD_STATIC) out of out_1s/out_2s.
+                            // Note: gbufOpaque drops 1S only from out_1s (2S back faces do not take BLEND_GBUF_PUSH skip).
+                            keepOut = !hud && !mbDropAv && !cutoffDeadScaled && !deadTransparent
+                                   && !(!ds && (fl & 2u) != 0u && gbufOpaque);
+
+                            if (do_bs_pick)
+                            {
+                                const bool floorDead = notTerr && !(maxA >= (1.0 / 255.0));
+                                const bool mayRefl   = !hud && matMayReflect(m);
+                                if (!cutoffDeadUnscaled && !floorDead && !gbufOpaque && (!refl_only || mayRefl))
+                                {
+                                    const float qualTh = refl_only ? pc.u_front_r
+                                                       : (mayRefl ? min(pc.u_front_a, pc.u_front_r) : pc.u_front_a);
+                                    bsQual = !notTerr || (maxA >= qualTh);
+                                    const bool alwaysQual = notTerr && noRez
+                                        && ((!refl_only && minA >= pc.u_front_a)
+                                            || (minA >= pc.u_front_r && matAlwaysReflects(m, fl)));
+                                    bsFb = !alwaysQual;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            keepOut = !hud && !mbDropAv;
+                            bsQual = do_bs_pick;
+                            bsFb = do_bs_pick;
+                        }
+                    }
+                }
+                if (keepOut) packed  = ds ? 0x10000u : 1u;
+                if (bsQual)  packedQ = ds ? 0x10000u : 1u;
+                if (bsFb)    packedF = ds ? 0x10000u : 1u;
+            }
+        }
+        s_scan[lid] = packed;
+        if (do_bs_pick)
+        {
+            s_scanQ[lid] = packedQ;
+            s_scanF[lid] = packedF;
+        }
+        barrier();
+        for (uint step = 1u; step < 256u; step <<= 1u)
+        {
+            const uint a0 = lid >= step ? s_scan[lid - step] : 0u;
+            const uint a1 = (do_bs_pick && lid >= step) ? s_scanQ[lid - step] : 0u;
+            const uint a2 = (do_bs_pick && lid >= step) ? s_scanF[lid - step] : 0u;
+            barrier();
+            s_scan[lid] += a0;
+            if (do_bs_pick)
+            {
+                s_scanQ[lid] += a1;
+                s_scanF[lid] += a2;
+            }
+            barrier();
+        }
+        if (keepOut)
+        {
+            const uint ex = s_scan[lid] - packed;
+            if (!ds)
+            {
+                const uint dst = reg_base + off1 + (ex & 0xFFFFu);
+                out_1s[dst] = c;
+                if (write_front)
+                {
+                    DrawCmd cf = c;
+                    if (!drawMayReflect(c.firstInstance)) cf.instanceCount = 0u;
+                    out_front_1s[dst] = cf;
+                }
+            }
+            else
+            {
+                const uint dst = reg_base + off2 + (ex >> 16u);
+                out_2s[dst] = c;
+            }
+        }
+        if (do_bs_pick)
+        {
+            if (bsQual)
+            {
+                const uint exQ = s_scanQ[lid] - packedQ;
+                const uint listIdx = (ds ? 4u : 0u) | reg;
+                const uint dstQ = listIdx * pc.u_cap + (ds ? (offQ2 + (exQ >> 16u)) : (offQ1 + (exQ & 0xFFFFu)));
+                out_bs_pick[dstQ] = c;
+            }
+            if (bsFb)
+            {
+                const uint exF = s_scanF[lid] - packedF;
+                const uint listIdx = 8u | (ds ? 4u : 0u) | reg;
+                const uint dstF = listIdx * pc.u_cap + (ds ? (offF2 + (exF >> 16u)) : (offF1 + (exF & 0xFFFFu)));
+                out_bs_pick[dstF] = c;
+            }
+        }
+        const uint tot = s_scan[255];
+        off1 += tot & 0xFFFFu;
+        off2 += tot >> 16u;
+        if (do_bs_pick)
+        {
+            const uint totQ = s_scanQ[255];
+            const uint totF = s_scanF[255];
+            offQ1 += totQ & 0xFFFFu;
+            offQ2 += totQ >> 16u;
+            offF1 += totF & 0xFFFFu;
+            offF2 += totF >> 16u;
+        }
+        barrier();
+    }
+
+    if (lid == 0u)
+    {
+        out_counts[reg]      = off1;
+        out_counts[4u + reg] = off2;
+        if (do_bs_pick)
+        {
+            out_counts[8u  + reg] = offQ1;
+            out_counts[12u + reg] = offQ2;
+            out_counts[16u + reg] = offF1;
+            out_counts[20u + reg] = offF2;
+        }
+    }
+}

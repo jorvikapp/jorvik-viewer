@@ -1,0 +1,111 @@
+// Script file upload (#1531): the real input sanitiser of llscriptfileupload.cpp
+// (kMaxScriptSource, valid_script_utf8, read_script_text_key), run on files written here.
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+
+typedef uint8_t U8;
+typedef uint32_t U32;
+typedef std::ifstream llifstream;
+
+namespace
+{
+@CONSTANT@
+
+@VALIDATE@
+
+@READ@
+}
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+static std::string path_for(const char* name)
+{
+    static std::string dir;
+    if (dir.empty())
+    {
+        const char* tmp = std::getenv("TMPDIR");
+        dir = std::string(tmp && *tmp ? tmp : "/tmp") + "/script-upload-fixture-" + std::to_string(getpid());
+        std::string cmd = "mkdir -p '" + dir + "'";
+        if (std::system(cmd.c_str()) != 0) std::abort();
+    }
+    return dir + "/" + name;
+}
+
+static std::string write_file(const char* name, const std::string& bytes)
+{
+    const std::string path = path_for(name);
+    std::ofstream out(path.c_str(), std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), (std::streamsize)bytes.size());
+    return path;
+}
+
+struct Read { bool ok; std::string text, reason; };
+
+static Read read(const char* name, const std::string& bytes, bool allow_empty = false)
+{
+    Read r;
+    r.text = "untouched";
+    r.ok = read_script_text_key(write_file(name, bytes), r.text, r.reason, allow_empty);
+    return r;
+}
+
+int main()
+{
+    const size_t limit = kMaxScriptSource;
+    CHECK(limit == 65536);   // the sim's limit: a larger file can never compile
+
+    // A UTF-8 BOM is stripped; text otherwise as written.
+    Read r = read("bom.lsl", std::string("\xEF\xBB\xBF") + "default{}\n");
+    CHECK(r.ok && r.text == "default{}\n");
+
+    // CRLF and a lone CR become LF.
+    r = read("crlf.lsl", "a\r\nb\rc\n\r\n");
+    CHECK(r.ok && r.text == "a\nb\nc\n\n");
+
+    // Exactly the limit is taken whole; one byte more is refused, never truncated.
+    r = read("limit.lsl", std::string(limit - 1, 'x') + "\n");
+    CHECK(r.ok && r.text.size() == limit);
+    r = read("over.lsl", std::string(limit, 'x') + "\n");
+    CHECK(!r.ok && r.reason == "ScriptFileTooLarge");
+
+    // A CRLF file bigger than the limit on disk but within it once converted is taken whole.
+    std::string crlf;
+    while (crlf.size() + 2 <= limit * 2 - 2) crlf += "\r\n";
+    crlf = "x" + crlf;   // limit*2-1 bytes on disk ...
+    r = read("crlf_limit.lsl", crlf);
+    CHECK(r.ok && r.text.size() == 1 + (limit * 2 - 2) / 2 && r.text.size() <= limit);
+    // ... and a much larger file is refused.
+    r = read("huge.lsl", std::string(limit * 4, 'x'));
+    CHECK(!r.ok && r.reason == "ScriptFileTooLarge");
+
+    // Strict UTF-8: valid multi-byte text is taken.
+    r = read("utf8.lsl", "// \xC3\xA9 \xE2\x82\xAC \xF0\x9F\x98\x80\n");
+    CHECK(r.ok);
+    // NUL (binary), overlong, a surrogate, past U+10FFFF, a bad continuation, a truncated tail: refused.
+    const char* bad[] = { "a\0b", "\xC0\xAF", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xC3\x28", "ok\xE2\x82" };
+    const size_t bad_len[] = { 3, 2, 3, 4, 2, 4 };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i)
+    {
+        r = read("bad.lsl", std::string(bad[i], bad_len[i]));
+        CHECK(!r.ok && r.reason == "ScriptFileNotUtf8");
+    }
+
+    // White space only: refused for an upload, read for the Upload window's sort.
+    r = read("blank.lsl", " \r\n\t\n");
+    CHECK(!r.ok && r.reason == "ScriptFileEmpty");
+    r = read("blank2.lsl", " \r\n\t\n", true);
+    CHECK(r.ok);
+
+    // A missing file is refused as unreadable.
+    std::string text, reason;
+    CHECK(!read_script_text_key(path_for("missing.lsl"), text, reason, false) && reason == "ScriptFileUnreadable");
+
+    std::string cmd = "rm -rf '" + path_for("") + "'";
+    if (std::system(cmd.c_str()) != 0) ++failures;
+    return failures ? 1 : 0;
+}

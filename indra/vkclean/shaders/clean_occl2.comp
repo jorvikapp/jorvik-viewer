@@ -1,0 +1,705 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// TWO-PHASE HI-Z OCCLUSION CULLING (RenderVKOcclusion2Phase), main view.
+// Wihlidal / Haar & Aaltonen ("GPU-Driven Rendering Pipelines"): the depth pre-pass is
+// split in two around a Hi-Z build.
+//
+//   main cull (clean_cull.comp): the frustum-culled buckets, unchanged
+//   MODE 0 SPLIT  -> P list = the static entries VISIBLE LAST FRAME (vis[id] == stamp - 1)
+//   pre-pass P1   : P list (+ every rigged bucket, untested)
+//   Hi-Z          : clean_hiz.comp from P1's depth
+//   MODE 1 TEST   -> every static entry AND every main-view alpha-blend entry against the
+//                    Hi-Z; the buckets are compacted IN PLACE to the survivors (pass 1b /
+//                    G-buffer, alpha-depth and pass 2 draw exactly those, in the cull's
+//                    stable order); the P list is rewritten with the survivors that P1
+//                    did NOT draw (newly revealed); vis[id] = stamp for static survivors.
+//   pre-pass P2   : P list (the revealed set)
+//
+// Correctness never depends on last frame: the Hi-Z holds only depth THIS frame's
+// geometry wrote at its current position, so a culled draw is provably hidden (as with
+// clean_occl.comp). Last frame's visibility only decides which draws go first; a wrong
+// guess costs time (more P2 draws), never a missing object. A camera cut bumps the stamp
+// by two on the CPU. The cut frame itself does not run the two phases at all: it draws
+// the plain pre-pass and only runs MODE 2 SEED (vis[id] = stamp for every static entry
+// of the main cull), so the next frame's P1 is this frame's frustum set.
+// Instances visible last frame and hidden now were drawn into P1's depth (harmless) and
+// leave the lit buckets and the next frame's P1 (their vis is not refreshed).
+//
+// Rows (one bucket per dispatch row y): 0 opaque (bucket 0), 1 mask (1), 2 double-sided
+// opaque (6), 3 double-sided mask (7) -- the pre-pass occluders; TEST only: 4 the static
+// alpha pre-water list (bucket 2 after the alpha sort, counter 2), 5 its post-water list
+// (counter 6), 6 the rigged alpha pre-water list (bucket 5, counter 5), and 7 its
+// post-water list (counter 7). Alpha is never an occluder (never in P1/P2) but can be
+// occluded; the in-place compaction keeps the alpha sort's back-to-front order. Rigged
+// alpha is tested against its posed bounding box written by clean_preskin.comp into
+// rig_cache (RC_CTR / RC_EXT, validated by RC_CTR_KEY == vertexOffset + 1). Rigged
+// opaque/mask buckets are never tested and always occlude in P1.
+//
+// Three phases per mode, as clean_occl.comp / the cull: 0 test + rank within the
+// workgroup, 1 parallel scan of the per-workgroup counts (one workgroup), 2 emit.
+
+layout(local_size_x = 64) in;
+
+struct Instance {
+    mat4 model_matrix;
+    vec4 aabb_min;
+    vec4 aabb_max;
+    vec4 tint;
+    mat4 uv_matrix;
+    uint lod_group_id;
+    uint material_id;
+    uint flags;
+    uint skin_id;
+    vec4 spin_axis;
+    vec4 spin_pivot;
+};
+struct SlotInfo {
+    uint first_index;
+    uint index_count;
+    int  base_vertex;
+    uint has_weights;
+    uint vert_count;
+    uint _pad0;
+    uint _pad1;
+    uint _pad2;
+};
+struct DrawCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+struct LodGroup { uint slot[4]; };
+#define LOD_SENTINEL 0xFFFFFFFFu
+#define NROWS 8u
+#define NCOL  20u          // wg_counts columns per workgroup: TEST uses 16 (row*2+{keep,rev}); SPLIT uses 20 (row*5+{4 dist bins, dyn})
+#define DROP  0xFFFFFFFFu
+
+#include "clean_skinvert.glsl"     // RC_WORDS / RC_STATE / RC_CTR / RC_CTR_KEY / RC_EXT / RC_ST_LOCAL / RC_ST_SLOT
+#include "clean_joint_table.glsl"  // AvatarJoints / jointWorld()
+#include "clean_vs_inst.glsl"      // VsInst / VSI_DYNAMIC (MODE 0 SPLIT static/dynamic sub-list partitioning)
+
+layout(std430, binding = 0) readonly buffer Instances { Instance instances[]; };
+layout(std430, binding = 1) readonly buffer Slots     { SlotInfo slots[]; };
+layout(std430, binding = 2) readonly buffer LodGroups { LodGroup lod_groups[]; };
+layout(std430, binding = 3) buffer Cmd0  { DrawCmd cmd0[]; };    // bucket 0 opaque
+layout(std430, binding = 4) buffer Cmd1  { DrawCmd cmd1[]; };    // bucket 1 mask
+layout(std430, binding = 5) buffer Cmd6  { DrawCmd cmd6[]; };    // bucket 6 ds opaque
+layout(std430, binding = 6) buffer Cmd7  { DrawCmd cmd7[]; };    // bucket 7 ds mask
+layout(std430, binding = 7) buffer CmdA  { DrawCmd cmdA[]; };    // bucket 2 (alpha, pre-water)
+layout(std430, binding = 8) buffer CmdAP { DrawCmd cmdAP[]; };   // alpha post-water list
+layout(std430, binding = 9) buffer Counters { uint counters[]; };
+// Per INSTANCE id (each id sits in at most one row; an alpha draw duplicated into both
+// alpha lists by the sort's overflow carries the same command): the entry's command,
+// copied in phase 0 because phase 2 overwrites the rows in place.
+layout(std430, binding = 10) buffer CandCmd { DrawCmd cand_cmd[]; };
+// Per row entry [row * cap + i]: x instance id, y DROP or keep rank | revealed rank << 8
+// | revealed << 16.
+layout(std430, binding = 11) buffer Meta    { uvec2 meta[]; };
+layout(std430, binding = 12) buffer WgCounts { uint wg_counts[]; };   // [wg * NCOL + col]
+layout(std430, binding = 13) buffer PList   { DrawCmd plist[]; };     // [row * cap + k], rows 0..3
+layout(std430, binding = 14) buffer PCount  { uint pcount[]; };       // [row] -> P1 / P2 draw counts
+layout(std430, binding = 15) buffer Vis     { uint vis[]; };          // [instance id] last visible stamp
+layout(std430, binding = 16) buffer Stats   { uint stats[]; };        // [slot * 8 + k]
+layout(binding = 17) uniform sampler2DArray u_hiz;                    // all mips, NEAREST (#1608: a layer per view)
+// (#1608 LAYERED STEREO) each view's camera: views[v].taa_cur_vp maps (P - cam_origin) to view v's clip. Read only
+// with kViewCount > 1 (the stereo pipeline); binding 9 is the counters here, so the block sits at 18.
+#define CLEAN_FRAME_INFO_BINDING 18
+#include "clean_frame_info.glsl"
+// Front-to-back alpha pick lists (g_bs_pick, clean_alpha_sort.comp binding 13): 4 regions of pc.u_cap entries
+// ([0] pre static, [1] pre rigged, [2] post static, [3] post rigged). Compacted in phase 2 alongside rows 4 / 5
+// so g_bs_pick stays in lockstep with the compacted back-to-front static alpha lists.
+layout(std430, binding = 19) writeonly buffer CmdAlphaPick { DrawCmd cmd_alpha_pick[]; };
+// Reflective-only split front layer (RenderVKBlendSplitFront 2; OCCL2_REFL_ONLY): material table + normal-order front lists.
+struct Material {
+    uvec2 base_color_handle;
+    uvec2 normal_handle;
+    uvec2 mr_handle;
+    uvec2 emissive_handle;
+    vec4  base_color_factor;
+    vec4  emissive_factor;
+    vec4  spec_color_gloss;
+    float metallic_factor;
+    float roughness_factor;
+    float alpha_cutoff;
+    uint  flags;
+};
+layout(std430, binding = 20) readonly buffer Materials { Material materials[]; };
+layout(std430, binding = 21) writeonly buffer CmdAlphaFront { DrawCmd cmd_alpha_front[]; };
+// Rigged alpha lists (rows 6 / 7) + posed AABB / pelvis joint inputs (written by clean_preskin.comp).
+layout(std430, binding = 22) buffer CmdRA  { DrawCmd cmdRA[]; };       // bucket 5 (rigged alpha, pre-water)
+layout(std430, binding = 23) buffer CmdRAP { DrawCmd cmdRAP[]; };      // rigged alpha post-water list
+layout(std430, binding = 24) readonly buffer RigCache { uint rig_cache[]; };
+layout(std430, binding = 25) readonly buffer AvJoints { AvatarJoints av_joints[]; };
+layout(std430, binding = 26) readonly buffer VsInstances { VsInst vs_inst[]; };
+const uint OCCL2_REFL_ONLY  = 1u;
+const uint OCCL2_ALPHA_ONLY = 2u;
+const uint OCCL2_SPLIT_DYN  = 4u;  // MODE 0 SPLIT: partition P1 rows 0..3 into static (0..3) vs VSI_DYNAMIC (4..7)
+
+bool matMayReflect(Material m)
+{
+    if (((m.flags >> 8u) & 0xFFu) != 0u) return false;
+    if ((m.flags & 64u) != 0u)
+        return m.metallic_factor > 0.05 || m.roughness_factor < 0.7 || (m.flags & 4u) != 0u;
+    return m.spec_color_gloss.a > 0.0 || ((m.flags & 16u) != 0u && m.emissive_factor.a > 0.0)
+        || ((m.flags & 2u) != 0u && (m.flags & 128u) == 0u);
+}
+bool drawMayReflect(uint instId)
+{
+    const uint mid = instances[instId].material_id;
+    return mid < uint(materials.length()) && matMayReflect(materials[mid]);
+}
+
+layout(push_constant) uniform Push {
+    mat4  u_view_proj;     // the main view's world (agent-space) view-projection
+    vec4  u_hiz;           // .xy depth-buffer size (pixels), .z Hi-Z mip count, .w unused
+    uint  u_cap;           // bucket capacity (row stride of meta / plist)
+    uint  u_phase;         // 0 rank, 1 scan, 2 emit
+    uint  u_groups;        // workgroups per row = ceil(limit / 64)
+    uint  u_stats_slot;    // readback ring slot
+    uint  u_limit;         // entries examined per row (live instance count, <= cap)
+    uint  u_stamp;         // this frame's visibility stamp (last frame = stamp - 1)
+    uint  u_mode;          // 0 split, 1 test, 2 seed (camera cut)
+    uint  u_rows;          // rows of this mode (4 split, 6 static-only test, 8 static + rigged alpha test)
+    uint  u_flags;         // bit 0: OCCL2_REFL_ONLY (zero matte draws in cmd_alpha_pick / cmd_alpha_front)
+                           // bit 1: OCCL2_ALPHA_ONLY (single-phase alpha-only Hi-Z test on rows 4..7)
+    float u_eye_x;         // mPalEye xyz (clean_preskin.comp's eye origin for non-local posed AABBs)
+    float u_eye_y;
+    float u_eye_z;
+} pc;                      // 128 B
+
+// Stats words (per ring slot): 0 tested, 1 culled (static), 2 revealed (P2 draws),
+// 3 P1 draws, 4 alpha tested (static + rigged), 5 alpha culled (static + rigged),
+// 6 rigged alpha tested, 7 rigged alpha culled.
+
+uint counterSlotOfRow(uint row)
+{
+    return row == 0u ? 0u : row == 1u ? 1u : row == 2u ? 8u : row == 3u ? 9u
+         : row == 4u ? 2u : row == 5u ? 6u : row == 6u ? 5u : 7u;
+}
+DrawCmd loadCmd(uint row, uint i)
+{
+    if (row == 0u) return cmd0[i];
+    if (row == 1u) return cmd1[i];
+    if (row == 2u) return cmd6[i];
+    if (row == 3u) return cmd7[i];
+    if (row == 4u) return cmdA[i];
+    if (row == 5u) return cmdAP[i];
+    if (row == 6u) return cmdRA[i];
+    return cmdRAP[i];
+}
+void storeCmd(uint row, uint i, DrawCmd c)
+{
+    if      (row == 0u) cmd0[i] = c;
+    else if (row == 1u) cmd1[i] = c;
+    else if (row == 2u) cmd6[i] = c;
+    else if (row == 3u) cmd7[i] = c;
+    else if (row == 4u) cmdA[i] = c;
+    else if (row == 5u) cmdAP[i] = c;
+    else if (row == 6u) cmdRA[i] = c;
+    else                cmdRAP[i] = c;
+}
+
+// The cull's world bounds (clean_cull.comp worldAABB: every resident LOD's bounds, +margin),
+// grown to include the object's origin (clean_occl.comp). Returns false if bounds are invalid.
+bool worldAABB(uint id, mat4 mm, float margin, bool requireNonEmpty, out vec3 wmin, out vec3 wmax)
+{
+    vec3 lo = instances[id].aabb_min.xyz;
+    vec3 hi = instances[id].aabb_max.xyz;
+    if (any(isnan(lo)) || any(isinf(lo)) || any(isnan(hi)) || any(isinf(hi))) return false;
+    uint gid = instances[id].lod_group_id;
+    if (gid < uint(lod_groups.length()))   // (#238: SENTINEL or past the table -> own box)
+    {
+        for (uint L = 0u; L < 4u; ++L)
+        {
+            uint sl = lod_groups[gid].slot[L];
+            if (sl >= uint(slots.length())) continue;   // (SENTINEL included)
+            SlotInfo si = slots[sl];
+            if (si.index_count == 0u || (si._pad0 | si._pad1 | si._pad2) == 0u) continue;
+            vec2 a = unpackHalf2x16(si._pad0), b = unpackHalf2x16(si._pad1), c = unpackHalf2x16(si._pad2);
+            lo = min(lo, vec3(a.x, a.y, b.x));
+            hi = max(hi, vec3(b.y, c.x, c.y));
+        }
+    }
+    if (requireNonEmpty && (any(greaterThan(lo, hi)) || !(dot(hi - lo, hi - lo) > 0.0)))
+        return false;
+    wmin = vec3(1e30);
+    wmax = vec3(-1e30);
+    for (int i = 0; i < 8; ++i)
+    {
+        vec3 c = vec3((i & 1) != 0 ? hi.x : lo.x,
+                      (i & 2) != 0 ? hi.y : lo.y,
+                      (i & 4) != 0 ? hi.z : lo.z);
+        vec3 w = (mm * vec4(c, 1.0)).xyz;
+        wmin = min(wmin, w);
+        wmax = max(wmax, w);
+    }
+    wmin = min(wmin, mm[3].xyz) - vec3(margin);
+    wmax = max(wmax, mm[3].xyz) + vec3(margin);
+    return !(any(isnan(wmin)) || any(isinf(wmin)) || any(isnan(wmax)) || any(isinf(wmax)));
+}
+
+// The box [wmin, wmax] against one view's Hi-Z: vp maps (P - org) to that view's clip, layer = its pyramid.
+// true = provably hidden behind its depth.
+bool occludedIn(vec3 wmin, vec3 wmax, mat4 vp, vec3 org, int layer)
+{
+    vec2 smin = vec2(1e30), smax = vec2(-1e30);
+    float znear = -1e30;
+    for (int i = 0; i < 8; ++i)
+    {
+        vec3 c = vec3((i & 1) != 0 ? wmax.x : wmin.x,
+                      (i & 2) != 0 ? wmax.y : wmin.y,
+                      (i & 4) != 0 ? wmax.z : wmin.z);
+        vec4 p = vp * vec4(c - org, 1.0);
+        if (p.w <= 1e-3) return false;           // crosses the near plane: keep
+        vec3 n = p.xyz / p.w;
+        smin = min(smin, n.xy);
+        smax = max(smax, n.xy);
+        znear = max(znear, n.z);
+    }
+    if (znear >= 1.0) return false;              // reaches the near plane: keep
+    if (smax.x < -1.0 || smax.y < -1.0 || smin.x > 1.0 || smin.y > 1.0) return false;
+
+    vec2 size = pc.u_hiz.xy;
+    vec2 pmin = clamp((smin * 0.5 + 0.5) * size, vec2(0.0), size - 1.0);
+    vec2 pmax = clamp((smax * 0.5 + 0.5) * size, vec2(0.0), size - 1.0);
+    // Level where the rectangle spans at most 2x2 texels (level L texel = 2^(L+1) px),
+    // plus one texel of margin each side.
+    float ext = max(pmax.x - pmin.x, pmax.y - pmin.y) + 1.0;
+    int levels = int(pc.u_hiz.z);
+    int L = clamp(int(ceil(log2(max(ext, 1.0)))) - 1, 0, levels - 1);
+    ivec2 lsize = textureSize(u_hiz, L).xy;
+    float scale = 1.0 / float(1 << (L + 1));
+    ivec2 t0 = clamp(ivec2(floor(pmin * scale)) - 1, ivec2(0), lsize - 1);
+    ivec2 t1 = clamp(ivec2(floor(pmax * scale)) + 1, ivec2(0), lsize - 1);
+    float far_depth = 1.0;
+    for (int y = t0.y; y <= t1.y; ++y)
+        for (int x = t0.x; x <= t1.x; ++x)
+            far_depth = min(far_depth, texelFetch(u_hiz, ivec3(x, y, layer), L).r);
+    return znear < far_depth;
+}
+
+// true = provably hidden behind P1's depth (REVERSED-Z: the Hi-Z holds the farthest =
+// smallest depth per texel; the box's nearest depth is its largest).
+// testable = true iff the draw was actually Hi-Z tested (untestable skips do not inflate stats).
+bool occluded(uint id, out bool testable)
+{
+    testable = false;
+    uint f = instances[id].flags;
+    // Never cull rigged (1), HUD (8), unknown bounds (128), water (2048), own avatar (8192),
+    // water-exclusion invisiprims (65536), or active RezFX / dying (bits 22..31): always drawn.
+    if ((f & (1u | 8u | 128u | 2048u | 8192u | 65536u | 0xFFC00000u)) != 0u) return false;
+    // GPU spinners sweep a volume the static box doesn't cover.
+    if (dot(instances[id].spin_axis.xyz, instances[id].spin_axis.xyz) > 0.0) return false;
+    mat4 mm = instances[id].model_matrix;
+    for (int c = 0; c < 4; ++c)
+        if (any(isnan(mm[c])) || any(isinf(mm[c]))) return false;
+
+    const bool wornRigid = (f & 512u) != 0u;
+    if (wornRigid)
+    {
+        // Worn rigid attachments on other avatars: transform bone-local model_matrix via
+        // av_joints[skin_id].world[bone] identically to clean_draw.vert / clean_alpha_sort.comp.
+        const uint skinId = instances[id].skin_id;
+        if (skinId == 0xFFFFFFFFu || skinId >= uint(av_joints.length())) return false;
+        const uint bone = min(uint(max(instances[id].aabb_max.w, 0.0) + 0.5), 215u);
+        const mat4 J = jointWorld(av_joints[skinId].world[bone]);
+        for (int c = 0; c < 4; ++c)
+            if (any(isnan(J[c])) || any(isinf(J[c]))) return false;
+        // Uninitialized / zeroed joint row: never collapse the box to origin and falsely cull.
+        if (!(dot(J[0].xyz, J[0].xyz) + dot(J[1].xyz, J[1].xyz) + dot(J[2].xyz, J[2].xyz) > 1e-8)) return false;
+        mm = J * mm;
+        for (int c = 0; c < 4; ++c)
+            if (any(isnan(mm[c])) || any(isinf(mm[c]))) return false;
+    }
+
+    vec3 wmin, wmax;
+    if (!worldAABB(id, mm, wornRigid ? 0.05 : 1.0, wornRigid, wmin, wmax)) return false;
+    testable = true;
+
+    // (#1608 LAYERED STEREO: one draw list serves every view, so an instance is culled only when EVERY view's Hi-Z
+    //  hides it -- the OR of the views' visibility (design §5). One view: the push's matrix, layer 0, as before.)
+    if (kViewCount > 1)
+    {
+        for (int v = 0; v < kViewCount; ++v)
+            if (!occludedIn(wmin, wmax, ssr.views[v].taa_cur_vp, ssr.cam_origin.xyz, v)) return false;
+        return true;
+    }
+    return occludedIn(wmin, wmax, pc.u_view_proj, vec3(0.0), 0);
+}
+
+// Rigid rotation of a joint world matrix (= clean_preskin.comp / clean_draw_rigged.vert / clean_alpha_sort.comp).
+mat3 rigidRot(mat4 m)
+{
+    vec3 c0 = m[0].xyz, c1 = m[1].xyz, c2 = m[2].xyz;
+    float l0 = length(c0), l1 = length(c1), l2 = length(c2);
+    if (!(l0 > 1e-8 && l1 > 1e-8 && l2 > 1e-8)) return mat3(1.0);
+    return mat3(c0 / l0, c1 / l1, c2 / l2);
+}
+
+// Conservative Hi-Z occlusion test for a rigged alpha draw using its posed AABB written by
+// clean_preskin.comp into rig_cache (RC_CTR / RC_EXT, keyed by vertexOffset + 1).
+// Returns false (keep) whenever bounds are missing, stale, invalid, own-avatar, or RezFX-displaced.
+bool occludedRigged(uint id, DrawCmd c, out bool testable)
+{
+    testable = false;
+    const uint f = instances[id].flags;
+    // Never cull HUD (8), unknown bounds (128), water (2048), own avatar (8192: headless-self / close cam),
+    // water-exclusion invisiprims (65536), or active RezFX / dying (bits 22..31: rezfxRigDisplace).
+    if ((f & (8u | 128u | 2048u | 8192u | 65536u | 0xFFC00000u)) != 0u) return false;
+
+    const uint rcb = id * RC_WORDS;
+    if (rcb + RC_WORDS > uint(rig_cache.length())) return false;
+    // Posed AABB must match this exact draw's skinned vertex range (written by clean_preskin.comp).
+    if (rig_cache[rcb + RC_CTR_KEY] != uint(c.vertexOffset) + 1u) return false;
+
+    const vec3 ctr = uintBitsToFloat(uvec3(rig_cache[rcb + RC_CTR],
+                                           rig_cache[rcb + RC_CTR + 1u],
+                                           rig_cache[rcb + RC_CTR + 2u]));
+    const vec3 ext = uintBitsToFloat(uvec3(rig_cache[rcb + RC_EXT],
+                                           rig_cache[rcb + RC_EXT + 1u],
+                                           rig_cache[rcb + RC_EXT + 2u]));
+    if (any(isnan(ctr)) || any(isinf(ctr)) || any(isnan(ext)) || any(isinf(ext))) return false;
+    if (any(lessThan(ext, vec3(0.0))) || !(dot(ext, ext) > 0.0)) return false;
+
+    const vec3 half_ext = 0.5 * ext;
+    vec3 wmin, wmax;
+    const uint rs = rig_cache[rcb + RC_STATE];
+    if ((rs & RC_ST_LOCAL) != 0u)
+    {
+        // Reduced-tier skin cache (#31): ctr/ext are pelvis-local -> transform 8 corners by current pelvis.
+        const uint slot = rs & RC_ST_SLOT;
+        if (slot >= uint(av_joints.length())) return false;
+        const mat4 P = jointWorld(av_joints[slot].world[0]);
+        for (int col = 0; col < 4; ++col)
+            if (any(isnan(P[col])) || any(isinf(P[col]))) return false;
+        // Uninitialized / zeroed pelvis row: never place the box at origin and falsely cull.
+        if (!(dot(P[0].xyz, P[0].xyz) > 1e-8 && dot(P[1].xyz, P[1].xyz) > 1e-8 && dot(P[2].xyz, P[2].xyz) > 1e-8))
+            return false;
+        const mat3 R = rigidRot(P);
+        const vec3 pt = P[3].xyz;
+        const vec3 lo = ctr - half_ext;
+        const vec3 hi = ctr + half_ext;
+        wmin = vec3(1e30);
+        wmax = vec3(-1e30);
+        for (int k = 0; k < 8; ++k)
+        {
+            const vec3 lc = vec3((k & 1) != 0 ? hi.x : lo.x,
+                                 (k & 2) != 0 ? hi.y : lo.y,
+                                 (k & 4) != 0 ? hi.z : lo.z);
+            const vec3 w = R * lc + pt;
+            wmin = min(wmin, w);
+            wmax = max(wmax, w);
+        }
+    }
+    else
+    {
+        // Per-frame skinned range: ctr/ext are eye-relative to mPalEye.
+        const vec3 wctr = ctr + vec3(pc.u_eye_x, pc.u_eye_y, pc.u_eye_z);
+        wmin = wctr - half_ext;
+        wmax = wctr + half_ext;
+    }
+    // Conservative world-space margin (5 cm each side: covers rig-weld sub-mm seam shifts + FP32 rounding).
+    wmin -= vec3(0.05);
+    wmax += vec3(0.05);
+    testable = true;
+
+    if (kViewCount > 1)
+    {
+        for (int v = 0; v < kViewCount; ++v)
+            if (!occludedIn(wmin, wmax, ssr.views[v].taa_cur_vp, ssr.cam_origin.xyz, v)) return false;
+        return true;
+    }
+    return occludedIn(wmin, wmax, pc.u_view_proj, vec3(0.0), 0);
+}
+
+shared uint s_keep[64];
+shared uint s_rev[64];
+shared uint s_test[64];
+shared uint s_cull[64];
+shared uint s_scan[NCOL * 64u];
+
+void main()
+{
+    const uint lid = gl_LocalInvocationID.x;
+
+    if (pc.u_mode == 2u)
+    {
+        // ---- SEED (rows 0..3, phase 0 only): a camera-cut frame draws the plain
+        // (untested) pre-pass; mark every static entry of this frame's main cull as
+        // visible so the next frame's P1 starts from the frustum set instead of empty.
+        // The buckets, P list and stats are not touched. ----
+        const uint srow = gl_WorkGroupID.y;
+        const uint si = gl_WorkGroupID.x * 64u + lid;
+        const uint sn = min(counters[counterSlotOfRow(srow)], pc.u_cap);
+        if (si < sn)
+        {
+            const uint sid = loadCmd(srow, si).firstInstance;
+            if (sid < uint(vis.length())) vis[sid] = pc.u_stamp;
+        }
+        return;
+    }
+
+    if (pc.u_phase == 1u)
+    {
+        // One workgroup, parallel scan (as clean_cull.comp phase 1): lane l owns K
+        // consecutive workgroups; lane sums are scanned across the 64 lanes in shared
+        // memory, then each lane rewrites its range with running offsets.
+        const uint groups = pc.u_groups;
+        const uint K  = (groups + 63u) / 64u;
+        const uint w0 = min(lid * K, groups);
+        const uint w1 = min(w0 + K, groups);
+        const uint col0 = (pc.u_mode == 1u && (pc.u_flags & OCCL2_ALPHA_ONLY) != 0u) ? 8u : 0u;
+        const uint ncol = (pc.u_mode == 0u) ? (pc.u_rows * 5u) : (pc.u_rows * 2u);
+        uint run[NCOL];
+        for (uint c = 0u; c < NCOL; ++c) run[c] = 0u;
+        for (uint w = w0; w < w1; ++w)
+            for (uint c = col0; c < ncol; ++c) run[c] += wg_counts[w * NCOL + c];
+        for (uint c = 0u; c < NCOL; ++c) s_scan[c * 64u + lid] = run[c];
+        barrier();
+        for (uint off = 1u; off < 64u; off <<= 1u)
+        {
+            uint add[NCOL];
+            for (uint c = 0u; c < NCOL; ++c) add[c] = lid >= off ? s_scan[c * 64u + lid - off] : 0u;
+            barrier();
+            for (uint c = 0u; c < NCOL; ++c) s_scan[c * 64u + lid] += add[c];
+            barrier();
+        }
+        for (uint c = 0u; c < NCOL; ++c) run[c] = s_scan[c * 64u + lid] - run[c];
+        // MODE 0 SPLIT: concatenate the 4 coarse near->far distance bins of each row into plist[row * cap + ...];
+        // dynamic draws (col + 4) write into their own sub-list plist[(row + 4) * cap + ...] starting at 0.
+        if (pc.u_mode == 0u)
+        {
+            for (uint r = 0u; r < 4u; ++r)
+            {
+                const uint b = r * 5u;
+                const uint t0 = s_scan[(b + 0u) * 64u + 63u];
+                const uint t1 = s_scan[(b + 1u) * 64u + 63u];
+                const uint t2 = s_scan[(b + 2u) * 64u + 63u];
+                run[b + 1u] += t0;
+                run[b + 2u] += t0 + t1;
+                run[b + 3u] += t0 + t1 + t2;
+            }
+        }
+        for (uint w = w0; w < w1; ++w)
+            for (uint c = col0; c < ncol; ++c)
+            {
+                uint n = wg_counts[w * NCOL + c];
+                wg_counts[w * NCOL + c] = run[c];
+                run[c] += n;
+            }
+        if (pc.u_mode == 0u)
+        {
+            if (lid < pc.u_rows)
+            {
+                const uint b = lid * 5u;
+                const uint stat_tot = s_scan[(b + 0u) * 64u + 63u]
+                                    + s_scan[(b + 1u) * 64u + 63u]
+                                    + s_scan[(b + 2u) * 64u + 63u]
+                                    + s_scan[(b + 3u) * 64u + 63u];
+                const uint dyn_tot  = s_scan[(b + 4u) * 64u + 63u];
+                pcount[lid]      = min(stat_tot, pc.u_cap);
+                pcount[lid + 4u] = min(dyn_tot,  pc.u_cap);
+                atomicAdd(stats[pc.u_stats_slot * 8u + 3u], stat_tot + dyn_tot);
+            }
+        }
+        else if (lid >= col0 && lid < ncol)
+        {
+            const uint row = lid >> 1u, k = lid & 1u;
+            const uint total = s_scan[lid * 64u + 63u];
+            if (k == 0u)
+            {
+                // TEST: survivors replace the row (only ever shrinks the cull's count).
+                const uint s = counterSlotOfRow(row);
+                counters[s] = min(total, min(counters[s], pc.u_cap));
+            }
+            else if (row < 4u)
+            {
+                pcount[row] = min(total, pc.u_cap);   // P2 draws
+                atomicAdd(stats[pc.u_stats_slot * 8u + 2u], total);
+            }
+        }
+        return;
+    }
+
+    const uint row_base = (pc.u_mode == 1u && (pc.u_flags & OCCL2_ALPHA_ONLY) != 0u) ? 4u : 0u;
+    const uint row = gl_WorkGroupID.y + row_base;
+    const uint wg  = gl_WorkGroupID.x;
+    const uint i   = wg * 64u + lid;
+    const uint flat_id = row * pc.u_cap + i;
+    const uint prev = pc.u_stamp - 1u;
+
+    if (pc.u_mode == 0u)
+    {
+        // ---- SPLIT (rows 0..3): the P1 list = entries whose instance was visible last
+        // frame, binned near->far into 4 coarse distance buckets (0..16m, 16..48m, 48..128m,
+        // >=128m) to cut pre-pass overdraw. With OCCL2_SPLIT_DYN, VSI_DYNAMIC draws split
+        // cleanly into plist[(row + 4) * cap + ...] so dynamic motion passes only dispatch
+        // the ~1-5% movers instead of re-submitting 100% of P1 static draws. ----
+        const uint n = min(counters[counterSlotOfRow(row)], pc.u_cap);
+        const bool split_dyn = (pc.u_flags & OCCL2_SPLIT_DYN) != 0u;
+        const vec3 eye = vec3(pc.u_eye_x, pc.u_eye_y, pc.u_eye_z);
+        DrawCmd c;
+        uint tag = 0u;   // 0 = drop, 1..4 = static dist bin 0..3, 5 = dynamic
+        if (i < n)
+        {
+            c = loadCmd(row, i);
+            const uint id = c.firstInstance;
+            if (id < uint(vis.length()) && vis[id] == prev)
+            {
+                bool is_dyn = false;
+                vec3 pos = vec3(0.0);
+                if (split_dyn)
+                {
+                    if (id < uint(vs_inst.length()))
+                    {
+                        const VsInst vi = vs_inst[id];
+                        is_dyn = (vi.aux & VSI_DYNAMIC) != 0u;
+                        pos = vec3(vi.m0.w, vi.m1.w, vi.m2.w);
+                    }
+                    else
+                    {
+                        is_dyn = true;
+                    }
+                }
+                else if (id < uint(instances.length()))
+                {
+                    pos = instances[id].model_matrix[3].xyz;
+                }
+                if (is_dyn)
+                {
+                    tag = 5u;
+                }
+                else
+                {
+                    const vec3 d = pos - eye;
+                    const float d2 = dot(d, d);
+                    const uint bin = (d2 < 256.0) ? 0u : (d2 < 2304.0) ? 1u : (d2 < 16384.0) ? 2u : 3u;
+                    tag = 1u + bin;
+                }
+            }
+        }
+        s_keep[lid] = tag;
+        barrier();
+        if (pc.u_phase == 0u)
+        {
+            if (lid < 5u)
+            {
+                const uint want = lid + 1u;
+                uint cnt = 0u;
+                for (uint j = 0u; j < 64u; ++j) cnt += (s_keep[j] == want) ? 1u : 0u;
+                wg_counts[wg * NCOL + row * 5u + lid] = cnt;
+            }
+            return;
+        }
+        // phase 2
+        if (tag == 0u) return;
+        uint rank = 0u;
+        for (uint j = 0u; j < lid; ++j) rank += (s_keep[j] == tag) ? 1u : 0u;
+        const uint col = row * 5u + (tag - 1u);
+        const uint o = wg_counts[wg * NCOL + col] + rank;
+        const uint dst_row = (tag == 5u) ? (row + 4u) : row;
+        if (o < pc.u_cap) plist[dst_row * pc.u_cap + o] = c;
+        return;
+    }
+
+    // ---- TEST (rows 0..7, or 4..7 with OCCL2_ALPHA_ONLY) ----
+    if (pc.u_phase == 0u)
+    {
+        const uint n = min(counters[counterSlotOfRow(row)], pc.u_cap);
+        uint keep = 0u, rev = 0u, id = 0u, tested_lane = 0u, culled_lane = 0u;
+        if (i < n)
+        {
+            DrawCmd c = loadCmd(row, i);
+            id = c.firstInstance;
+            // (an id past the instance capacity is not a live draw: dropped)
+            if (id < uint(cand_cmd.length()) && id < uint(vis.length()))
+            {
+                bool is_testable = false;
+                const bool is_occl = row >= 6u ? occludedRigged(id, c, is_testable) : occluded(id, is_testable);
+                if (is_testable)
+                {
+                    tested_lane = 1u;
+                    if (is_occl) culled_lane = 1u;
+                }
+                if (!is_occl)
+                {
+                    cand_cmd[id] = c;
+                    keep = 1u;
+                    // Revealed: a static survivor P1 did not draw.
+                    if (row < 4u && vis[id] != prev) rev = 1u;
+                }
+            }
+        }
+        s_keep[lid] = keep;
+        s_rev[lid]  = rev;
+        s_test[lid] = tested_lane;
+        s_cull[lid] = culled_lane;
+        barrier();
+        // Every entry below the limit is (re)written, so phase 2 never sees a previous
+        // frame's meta past this frame's count.
+        if (i < pc.u_limit)
+        {
+            uint rk = 0u, rr = 0u;
+            for (uint j = 0u; j < lid; ++j) { rk += s_keep[j]; rr += s_rev[j]; }
+            meta[flat_id] = uvec2(id, keep != 0u ? (rk | (rr << 8u) | (rev << 16u)) : DROP);
+        }
+        if (lid == 0u)
+        {
+            uint ck = 0u, cr = 0u, ct = 0u, cc = 0u;
+            for (uint j = 0u; j < 64u; ++j) { ck += s_keep[j]; cr += s_rev[j]; ct += s_test[j]; cc += s_cull[j]; }
+            wg_counts[wg * NCOL + row * 2u] = ck;
+            wg_counts[wg * NCOL + row * 2u + 1u] = cr;
+            if ((pc.u_flags & OCCL2_ALPHA_ONLY) == 0u && ct != 0u)
+            {
+                const uint base = pc.u_stats_slot * 8u + (row < 4u ? 0u : 4u);
+                atomicAdd(stats[base + 0u], ct);
+                atomicAdd(stats[base + 1u], cc);
+                if (row >= 6u)
+                {
+                    atomicAdd(stats[pc.u_stats_slot * 8u + 6u], ct);
+                    atomicAdd(stats[pc.u_stats_slot * 8u + 7u], cc);
+                }
+            }
+        }
+        return;
+    }
+
+    // phase 2: survivors back into the row in their original order; revealed static
+    // draws into the P list (P2); static survivors are visible for the next frame.
+    if (i >= pc.u_limit) return;
+    const uvec2 m = meta[flat_id];
+    if (m.y == DROP) return;
+    const DrawCmd c = cand_cmd[m.x];
+    const uint dst = wg_counts[wg * NCOL + row * 2u] + (m.y & 0xFFu);
+    storeCmd(row, dst, c);
+    if (row < 4u)
+    {
+        vis[m.x] = pc.u_stamp;
+        if ((m.y & 0x10000u) != 0u)
+        {
+            const uint o = wg_counts[wg * NCOL + row * 2u + 1u] + ((m.y >> 8u) & 0xFFu);
+            if (o < pc.u_cap) plist[row * pc.u_cap + o] = c;
+        }
+    }
+    else
+    {
+        // Rows 4 (pre-water static, region 0), 5 (post-water static, region 2),
+        // 6 (pre-water rigged, region 1), 7 (post-water rigged, region 3):
+        // keep the front-to-back pick list (g_bs_pick / g_av_alpha_depth) compacted in exact
+        // reverse of the compacted back-to-front list [0, total), and (with OCCL2_REFL_ONLY)
+        // emit matte-filtered copies for both g_bs_pick and g_bs_front.
+        const uint total = counters[counterSlotOfRow(row)];
+        if (dst < total)
+        {
+            const uint region = row == 4u ? 0u : row == 5u ? 2u : row == 6u ? 1u : 3u;
+            const uint pick_base = region * pc.u_cap;
+            DrawCmd cf = c;
+            const bool refl_only = (pc.u_flags & OCCL2_REFL_ONLY) != 0u;
+            if (refl_only && !drawMayReflect(c.firstInstance)) cf.instanceCount = 0u;
+            cmd_alpha_pick[pick_base + (total - 1u - dst)] = cf;
+            if (refl_only) cmd_alpha_front[pick_base + dst] = cf;
+        }
+    }
+}

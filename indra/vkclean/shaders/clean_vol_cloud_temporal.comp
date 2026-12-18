@@ -1,0 +1,282 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// vkclean -- VOLUMETRIC CLOUDS (#719): TEMPORAL RECONSTRUCTION (march resolution).
+//
+// The march updates only a pattern of texels per frame (clean_vol_cloud_march.comp); this
+// pass rebuilds the full quarter-resolution image and accumulates the march's dither:
+//  - REPROJECTION by the texel's cloud distance (the transmittance-weighted mean distance of
+//    its march; unmarched texels take it from the history at the rotation-only reprojected
+//    point first): current camera-relative world -> last frame's clip (VC_REPROJ, built in
+//    double on the CPU from last frame's view-projection and the eye's move).
+//  - NEIGHBOURHOOD CLAMP: the history is clamped to the min / max box of THIS frame's marched
+//    texels in a 5x5 window (3x3 when every texel is marched), widened by vc.temporal.z for
+//    the sparse patterns -- moving clouds / a turning camera never smear.
+//  - DISOCCLUSION REJECTION (#1105, #993): the march ends at the scene (clouds in front of the
+//    surface only), so a moving object truncates the cloud behind it. Each texel stores the
+//    scene distance it was marched against (B.w); where the reprojected history's distance
+//    differs by more than ~8 % the history belongs to another surface -- an object that moved
+//    away leaves a hole that must not refill slowly -- and the texel restarts at length 1.
+//  - ADAPTIVE HISTORY LENGTH (the RT shadow denoiser's model): the history counts its frames
+//    (B.z); a marched texel blends in with weight 1 / len up to vc.temporal.x frames, a reset
+//    or a disoccluded texel starts again at 1.
+//  - Unmarched texels keep the (clamped) reprojected history; without one (reset, off
+//    screen last frame) they take the mean of the marched neighbours.
+// Snapshots skip this pass (every texel marched, the composite reads the march directly).
+layout(local_size_x = 8, local_size_y = 8) in;
+
+// (#1608 LAYERED STEREO: z = N -- this texel's view from the dispatch; its own eye / reprojection and layers)
+#define CLEAN_VIEW CLEAN_VIEW_Z
+#include "clean_frame_info.glsl"
+#include "clean_atmos_common.glsl"
+#define VC_SET 1
+#include "clean_vol_cloud_common.glsl"
+
+layout(set = 1, binding = 4) uniform sampler2DArray uDepth;                 // world depth (texelFetch), as the march
+layout(set = 1, binding = 5, rgba16f) readonly uniform image2DArray uMarchA;
+layout(set = 1, binding = 6, rgba16f) readonly uniform image2DArray uMarchB;
+layout(set = 1, binding = 7) uniform sampler2DArray uHistA;                  // last frame (bilinear)
+layout(set = 1, binding = 8) uniform sampler2DArray uHistB;                  // last frame (nearest)
+layout(set = 1, binding = 9, rgba16f) writeonly uniform image2DArray uOutA;
+layout(set = 1, binding = 10, rgba16f) writeonly uniform image2DArray uOutB;
+
+// 5-tap Catmull-Rom filter over bilinear uHistA, clamped to its 5-tap envelope and >= 0
+// to stop progressive bilinear blur while panning without introducing ringing halos.
+vec4 sampleHistCatmullRom(vec2 uv, vec2 texSize)
+{
+    const vec2 invSize = 1.0 / texSize;
+    const vec2 samplePos = uv * texSize;
+    const vec2 tc1 = floor(samplePos - 0.5) + 0.5;
+    const vec2 f = samplePos - tc1;
+    const vec2 f2 = f * f;
+    const vec2 f3 = f2 * f;
+
+    const vec2 w0 = f2 - 0.5 * (f3 + f);
+    const vec2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
+    const vec2 w3 = 0.5 * (f3 - f2);
+    const vec2 w2 = 1.0 - w0 - w1 - w3;
+
+    const vec2 w12 = w1 + w2;
+    const vec2 uvLo = 0.5 * invSize;
+    const vec2 uvHi = 1.0 - uvLo;
+    const vec2 tc0 = clamp((tc1 - 1.0) * invSize, uvLo, uvHi);
+    const vec2 tc3 = clamp((tc1 + 2.0) * invSize, uvLo, uvHi);
+    const vec2 tc12 = clamp((tc1 + w2 / max(w12, vec2(1e-6))) * invSize, uvLo, uvHi);
+
+    const float layer = float(VC_L);
+    const vec4 s0 = textureLod(uHistA, vec3(tc12.x, tc0.y, layer), 0.0);
+    const vec4 s1 = textureLod(uHistA, vec3(tc0.x, tc12.y, layer), 0.0);
+    const vec4 s2 = textureLod(uHistA, vec3(tc12.x, tc12.y, layer), 0.0);
+    const vec4 s3 = textureLod(uHistA, vec3(tc3.x, tc12.y, layer), 0.0);
+    const vec4 s4 = textureLod(uHistA, vec3(tc12.x, tc3.y, layer), 0.0);
+
+    const float cw0 = w12.x * w0.y;
+    const float cw1 = w0.x * w12.y;
+    const float cw2 = w12.x * w12.y;
+    const float cw3 = w3.x * w12.y;
+    const float cw4 = w12.x * w3.y;
+    const float wSum = cw0 + cw1 + cw2 + cw3 + cw4;
+    vec4 res = (s0 * cw0 + s1 * cw1 + s2 * cw2 + s3 * cw3 + s4 * cw4) / max(wSum, 1e-6);
+
+    const vec4 cMin = min(s2, min(min(s0, s4), min(s1, s3)));
+    const vec4 cMax = max(s2, max(max(s0, s4), max(s1, s3)));
+    res = clamp(res, cMin, cMax);
+    return vec4(max(res.rgb, vec3(0.0)), clamp(res.a, 0.0, 1.0));
+}
+
+vec3 viewDir(ivec2 px,out vec3 origin)
+{
+    origin=VC_CAM;
+    if(cmOn())
+    {
+        vec3 V;cmRay((vec2(px)+0.5)/vc.dims.zw,MEDIUM_EYE,origin,V);return V;
+    }
+    const vec2 ndc = (vec2(px) + 0.5) / vc.dims.zw * 2.0 - 1.0;
+    const vec4 w = VC_INV_VP * vec4(ndc, 0.5, 1.0);
+    const vec3 r = w.xyz / w.w;
+    return r / max(length(r), 1e-6);
+}
+
+// Last frame's uv of the point at distance d along V; false = behind / off screen.
+bool reprojectUV(vec3 origin,vec3 V, float d, out vec2 uv)
+{
+    const vec4 c = VC_REPROJ * vec4(origin-VC_CAM+V*d, 1.0);
+    if (c.w <= 1e-6) { uv = vec2(-1.0); return false; }
+    uv = (c.xy / c.w) * 0.5 + 0.5;
+    return all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+}
+
+// Scene distance this texel was marched against (the march's tmax): the farthest of its
+// 2x2 render pixels, VC_FAR for sky. Mirrors clean_vol_cloud_march.comp.
+float sceneDist(ivec2 px, vec3 origin, vec3 V)
+{
+    const vec2 scale = vc.dims.xy / vc.dims.zw;
+    const ivec2 r0 = ivec2(vec2(px) * scale);
+    const ivec2 rmax = ivec2(vc.dims.xy) - 1;
+    float dmin = 1.0;
+    ivec2 rfar = clamp(r0, ivec2(0), rmax);
+    for (int j = 0; j < 2; ++j)
+        for (int i = 0; i < 2; ++i)
+        {
+            const ivec2 rp = clamp(r0 + ivec2(i, j), ivec2(0), rmax);
+            const float d = texelFetch(uDepth, ivec3(rp, VC_L), 0).r;
+            if (d < dmin) { dmin = d; rfar = rp; }
+        }
+    if (dmin <= 0.0) return VC_FAR;
+    vec2 ndc = (vec2(rfar) + 0.5) / vc.dims.xy * 2.0 - 1.0;
+    if (ssr.taa_params.w > 0.5) ndc -= ssr.taa_jitter.zw;
+    const vec4 w = VC_INV_VP * vec4(ndc, dmin, 1.0);
+    const vec3 rel = w.xyz / w.w;
+    return min(cmOn() ? max(dot(VC_CAM + rel - origin, V), 0.0) : length(rel), VC_FAR);
+}
+
+// Only scene truncation inside the reachable cloud segment is disocclusion.
+// A sky sentinel rounds in FP16; surfaces beyond the slab cannot truncate it.
+bool vcSceneHistoryValid(float scene, float previousScene, float cloudEnd)
+{
+    if (!(scene > 0.0) || !(previousScene > 0.0)) return false;
+    if (scene >= cloudEnd && previousScene >= cloudEnd) return true;
+    return abs(scene - previousScene) <= 0.08 * max(scene, previousScene) + 2.0;
+}
+
+void main()
+{
+    const ivec2 px = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 sz = ivec2(vc.dims.zw);
+    if (px.x >= sz.x || px.y >= sz.y) return;
+
+    const bool cur = vcMarchedNow(px);
+    vec3 origin;
+    const vec3 V = viewDir(px,origin);
+    const bool reset = vc.temporal.y > 0.5;
+
+    // This frame's marched neighbourhood: min / max box, moments for variance clipping,
+    // cloud-only distance mean (never polluted by VC_FAR clear sky), and closer-3x3 / inverse-distance
+    // weighted average for crisp disocclusion fallback.
+    const int mode = int(vc.pat.x + 0.5);
+    const int rad = mode == 0 ? 1 : 2;
+    vec4 mn = vec4(1e9), mx = vec4(-1e9), mean = vec4(0.0), m2 = vec4(0.0);
+    vec2 meanB = vec2(0.0);
+    float n = 0.0, nB = 0.0;
+    vec4 closeA = vec4(0.0), wMeanA = vec4(0.0);
+    vec2 closeB = vec2(0.0);
+    float closeW = 0.0, closeBW = 0.0, wSum = 0.0;
+    vec4 curA = vec4(0.0, 0.0, 0.0, 1.0);
+    vec4 curB = vec4(VC_FAR, VC_FAR, 0.0, 0.0);
+    for (int dy = -rad; dy <= rad; ++dy)
+        for (int dx = -rad; dx <= rad; ++dx)
+        {
+            const ivec2 q = px + ivec2(dx, dy);
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, sz)) || !vcMarchedNow(q)) continue;
+            const vec4 a = imageLoad(uMarchA, ivec3(q, VC_L));
+            const vec4 b = imageLoad(uMarchB, ivec3(q, VC_L));
+            mn = min(mn, a); mx = max(mx, a);
+            mean += a;
+            m2 += a * a;
+            n += 1.0;
+            const int d2 = dx * dx + dy * dy;
+            const float dw = 1.0 / (1.0 + float(d2));
+            wMeanA += a * dw;
+            wSum += dw;
+            const bool in3x3 = abs(dx) <= 1 && abs(dy) <= 1;
+            if (in3x3)
+            {
+                const float nw = 1.0 / float(max(d2, 1));
+                closeA += a * nw;
+                closeW += nw;
+            }
+            if (a.a < 0.999)
+            {
+                const float cw = max(1.0 - a.a, 1e-3);
+                meanB += b.xy * cw;
+                nB += cw;
+                if (in3x3)
+                {
+                    const float nbw = cw / float(max(d2, 1));
+                    closeB += b.xy * nbw;
+                    closeBW += nbw;
+                }
+            }
+            if (dx == 0 && dy == 0) { curA = a; curB = b; }
+        }
+    if (n > 0.0) { mean /= n; m2 /= n; }
+    else { mean = vec4(0.0, 0.0, 0.0, 1.0); m2 = mean * mean; mn = mean; mx = mean; }
+    meanB = nB > 0.0 ? (meanB / nB) : vec2(VC_FAR);
+    const vec4 disoccA = closeW > 0.0 ? (closeA / closeW) : (wSum > 0.0 ? (wMeanA / wSum) : mean);
+    const vec2 disoccB = closeBW > 0.0 ? (closeB / closeBW) : meanB;
+
+    // Reprojection distance: this frame's march, else cloud-bearing marched neighbours' mean
+    // before trying the VC_FAR rotation-only uHistB lookup (keeps near-cloud parallax accurate).
+    float d = cur ? curB.y : meanB.y;
+    vec2 uv;
+    if (!cur && d >= VC_FAR * 0.9)
+    {
+        if (reprojectUV(origin, V, VC_FAR, uv)) d = textureLod(uHistB, vec3(uv, float(VC_L)), 0.0).y;
+    }
+    d = clamp(d, 50.0, VC_FAR);
+    const float sd = (cur && curB.w > 0.0) ? curB.w : sceneDist(px, origin, V);
+    bool valid = !reset && reprojectUV(origin, V, d, uv);
+    vec4 hA = vec4(0.0, 0.0, 0.0, 1.0), hB = vec4(VC_FAR, VC_FAR, 0.0, 0.0);
+    if (valid)
+    {
+        hA = sampleHistCatmullRom(uv, vc.dims.zw);
+        hB = textureLod(uHistB, vec3(uv, float(VC_L)), 0.0);
+        // Disocclusion: the history was marched against another surface distance.
+        float cloudStart, cloudEnd;
+        if (!vcSegment(origin.z, V, min(VC_FAR, vc.shape2.y), cloudStart, cloudEnd)) cloudEnd = VC_FAR;
+        if (!vcSceneHistoryValid(sd, hB.w, cloudEnd)) valid = false;
+    }
+
+    // Variance clipping (mean +- gamma * sigma) intersected with [mn - widen, mx + widen].
+    const vec4 eps = vec4(vec3(0.002), 0.01);
+    const vec4 widen = (mx - mn) * vc.temporal.z + eps;
+    const vec4 sigma = sqrt(max(m2 - mean * mean, vec4(0.0)));
+    const float gamma = mode == 0 ? 1.5 : 1.25;
+    const vec4 clampLo = max(mn - widen, mean - sigma * gamma - eps);
+    const vec4 clampHi = min(mx + widen, mean + sigma * gamma + eps);
+
+    // Velocity & clamp-rejection adaptive history length: stationary views converge to full
+    // vc.temporal.x, while fast camera panning or strong clamping lowers effective history
+    // length toward 3-4 frames to eliminate temporal lag and checkerboard parity mismatch.
+    const vec2 curUV = (vec2(px) + 0.5) / vc.dims.zw;
+    const float velPx = valid ? length((uv - curUV) * vc.dims.zw) : 0.0;
+    const vec4 hc = clamp(hA, clampLo, clampHi);
+    const float lumaRef = max(max(curA.r, max(curA.g, curA.b)), max(mean.r, max(mean.g, mean.b))) + 0.1;
+    const float clampDelta = valid ? (length(hA.rgb - hc.rgb) / lumaRef + abs(hA.a - hc.a) * 2.0) : 0.0;
+    const float baseMaxLen = max(vc.temporal.x, 1.0);
+    const float minFastLen = min(baseMaxLen, mode == 0 ? 4.0 : 3.0);
+    const float adapt = max(smoothstep(0.5, 3.0, velPx), smoothstep(0.05, 0.35, clampDelta));
+    const float effMaxLen = mix(baseMaxLen, minFastLen, adapt);
+
+    vec4 outA, outB;
+    if (cur)
+    {
+        if (!valid)
+        {
+            outA = curA;
+            outB = vec4(curB.xy, 1.0, sd);
+        }
+        else
+        {
+            const float len = min(max(hB.z, 0.0) + 1.0, effMaxLen);
+            outA = mix(hc, curA, 1.0 / len);
+            const vec2 outDist = (curA.a < 0.999) ? curB.xy
+                               : (outA.a < 0.999 && hB.y < VC_FAR * 0.9) ? hB.xy : curB.xy;
+            outB = vec4(outDist, len, sd);
+        }
+    }
+    else if (valid)
+    {
+        outA = hc;
+        const vec2 outDist = (hB.y < VC_FAR * 0.9) ? hB.xy
+                           : (outA.a < 0.999 && disoccB.y < VC_FAR * 0.9) ? disoccB : hB.xy;
+        outB = vec4(outDist, clamp(hB.z, 1.0, effMaxLen), sd);
+    }
+    else
+    {
+        outA = disoccA;
+        outB = vec4(disoccB, 1.0, sd);
+    }
+    outA = vec4(max(outA.rgb, vec3(0.0)), clamp(outA.a, 0.0, 1.0));
+    imageStore(uOutA, ivec3(px, VC_L), outA);
+    imageStore(uOutB, ivec3(px, VC_L), outB);
+}

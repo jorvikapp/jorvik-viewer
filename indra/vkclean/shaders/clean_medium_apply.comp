@@ -1,0 +1,173 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#define CLEAN_MEDIUM_PASS
+#define CLEAN_PHYSKY_ALWAYS
+#define CLEAN_SKY_MAIN
+#define CLEAN_MEDIUM_APPLY_FAST_HORIZON
+#define CLEAN_HORIZON_WATER_CM
+#include "clean_frame_info.glsl"
+#include "clean_atmos_common.glsl"
+#include "clean_vol_common.glsl"
+#include "clean_vol_pass.glsl"
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=40) uniform sampler2DArray uOpaqueDepth;
+layout(set=VOL_SET,binding=13,rgba16f) uniform image2DArray uMediumHdr;
+// Fused volumetric cloud composite (set 3, PARTIALLY_BOUND; read only when vp.p0.z > 0.5):
+// uCloudA holds half-res pre-aerial-perspectived cloud RGBA (linear clamp), uCloudB holds
+// entry/mean distances (nearest clamp).
+layout(set=3,binding=0) uniform sampler2DArray uCloudA;
+layout(set=3,binding=1) uniform sampler2DArray uCloudB;
+shared float s_cloudE[64];   // (F14) cooperative half/quarter-res uCloudB entry-distance tile (up to 8x8)
+shared uint  s_anySurf[8];   // per-subgroup non-sky vote so pure-sky WGs skip s_cloudE staging
+void main()
+{
+    if(!(ssr.physky[4].w>0.5 && ssr.haze_mode.x>0.5)) return;
+    const ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    const bool inside=all(lessThan(pixel,ivec2(vp.p0.xy)));
+    const ivec3 address=ivec3(pixel,int(MEDIUM_EYE));
+    const float depth=inside ? texelFetch(uOpaqueDepth,address,0).r : 0.0;
+    const bool cloudsOn=vp.p0.z>0.5;
+    const vec2 jitUv=0.5*vp.jitter.xy;
+    ivec2 cMin=ivec2(0);
+    ivec2 cSpan=ivec2(0);
+    bool cloudBStaged=false;
+    if(cloudsOn)
+    {
+        // Pure-sky WGs (all 64 lanes depth <= 0) never touch uCloudB/s_cloudE: skip staging + barrier.
+        const bool sgAnySurf=subgroupOr(depth>0.0 ? 1u : 0u)!=0u;
+        bool wgAnySurf=sgAnySurf;
+        if(gl_NumSubgroups>1u)
+        {
+            if(subgroupElect()) s_anySurf[gl_SubgroupID]=sgAnySurf ? 1u : 0u;
+            barrier();
+            uint anyW=0u;
+            for(uint i=0u;i<gl_NumSubgroups;++i) anyW|=s_anySurf[i];
+            wgAnySurf=anyW!=0u;
+        }
+        if(wgAnySurf)
+        {
+            const vec2 cdim=vp.p1.xy;
+            const vec2 wgBase=vec2(gl_WorkGroupID.xy*8u);
+            const vec2 uvMin=clamp((wgBase+0.5)/vp.p0.xy-jitUv,vec2(0.0),vec2(1.0));
+            const vec2 uvMax=clamp((wgBase+7.5)/vp.p0.xy-jitUv,vec2(0.0),vec2(1.0));
+            cMin=ivec2(floor(uvMin*cdim-0.5));
+            const ivec2 cMax=ivec2(floor(uvMax*cdim-0.5))+1;
+            cSpan=cMax-cMin+1;
+            cloudBStaged=cSpan.x>0 && cSpan.y>0 && cSpan.x<=8 && cSpan.y<=8;
+            if(cloudBStaged)
+            {
+                const int eyeL=int(MEDIUM_EYE);
+                const ivec2 cmax=ivec2(cdim)-1;
+                if(int(gl_LocalInvocationID.x)<cSpan.x && int(gl_LocalInvocationID.y)<cSpan.y)
+                {
+                    const ivec2 q=clamp(cMin+ivec2(gl_LocalInvocationID.xy),ivec2(0),cmax);
+                    s_cloudE[gl_LocalInvocationID.y*8u+gl_LocalInvocationID.x]=texelFetch(uCloudB,ivec3(q,eyeL),0).x;
+                }
+                barrier();
+            }
+        }
+    }
+    if(!inside) return;
+    const vec2 uv=(vec2(pixel)+0.5)/vp.p0.xy;
+    const vec2 uvCloud=clamp(uv-jitUv,vec2(0.0),vec2(1.0));
+    // Sky has already replaced its physical-air prefix before its highlight rolloff.
+    if(depth<=0.0)
+    {
+        if(!cloudsOn) return;
+        const vec4 cl=textureLod(uCloudA,vec3(uvCloud,float(MEDIUM_EYE)),0.0);
+        if(cl.a>=0.999 && dot(cl.rgb,vec3(1.0))<=1e-5) return;
+        const vec4 dst=imageLoad(uMediumHdr,address);
+        imageStore(uMediumHdr,address,vec4(dst.rgb*clamp(cl.a,0.0,1.0)+max(cl.rgb,vec3(0.0)),dst.a));
+        return;
+    }
+    const CameraMediumView view=ssr.medium[MEDIUM_EYE];
+    const vec2 ndc=uv*2.0-1.0-vp.jitter.xy;
+    const vec4 p=view.inv_vp*vec4(ndc,depth,1.0);
+    const vec3 rel=p.xyz/p.w;
+    const vec3 P=view.eye.xyz+rel;
+    const bool ortho=view.forward.w>0.5;
+    const float relLen=length(rel);
+    const vec3 V=ortho ? view.forward.xyz : (relLen>1e-7 ? rel/relLen : view.forward.xyz);
+    const vec3 O=ortho ? P-V*dot(rel,V) : view.eye.xyz;
+    const vec4 endpoint=imageLoad(uMediumHdr,address);
+    const float dist=(p.w>1e-7 && !any(isnan(P)) && !any(isinf(P)))
+        ? (ortho ? max(dot(rel,V),0.0) : relLen) : 0.0;
+    vec3 color;
+    if(ssr.params1.z>0.5)
+    {
+        color=endpoint.rgb;
+    }
+    else
+    {
+        // (ndc + 1.0) * 0.5 == uv - 0.5 * vp.jitter.xy == uv - jitUv -> identical to uvCloud.
+        color=cmApply(endpoint.rgb,cmAtRay(uvCloud,O,V,dist,MEDIUM_EYE));
+        color=cmWaterPrefix(color,P,O);
+        g_cm_sky_origin=O;
+        // Opaque alpha temporarily carries the authored noFade bit; restore scene alpha
+        // before refraction, transparent blending, history copies and post-processing.
+        if(endpoint.a>0.5 && O.z>=waterHeight())
+            color=atmosDistanceFade(color,P,O,view.forward,ssr.haze_mode.w);
+        color=atmosClampHDR(color);
+    }
+    if(cloudsOn)
+    {
+        // Check entry distance from staged s_cloudE BEFORE sampling uCloudA: skips ~8M bilinear
+        // 4K fetches/frame on foreground opaque surfaces nearer than the cloud layer.
+        const vec2 cdim=vp.p1.xy;
+        const vec2 cp=uvCloud*cdim-0.5;
+        const ivec2 c0=ivec2(floor(cp));
+        const ivec2 cmax=ivec2(cdim)-1;
+        const int eyeL=int(MEDIUM_EYE);
+        float e00,e10,e01,e11;
+        const ivec2 o=c0-cMin;
+        if(cloudBStaged && all(greaterThanEqual(o,ivec2(0))) && all(lessThan(o,cSpan-1)))
+        {
+            const uint r0=uint(o.y)*8u+uint(o.x);
+            e00=s_cloudE[r0];
+            e10=s_cloudE[r0+1u];
+            e01=s_cloudE[r0+8u];
+            e11=s_cloudE[r0+9u];
+        }
+        else
+        {
+            const ivec2 q00=clamp(c0,ivec2(0),cmax);
+            const ivec2 q10=clamp(c0+ivec2(1,0),ivec2(0),cmax);
+            const ivec2 q01=clamp(c0+ivec2(0,1),ivec2(0),cmax);
+            const ivec2 q11=clamp(c0+ivec2(1,1),ivec2(0),cmax);
+            e00=texelFetch(uCloudB,ivec3(q00,eyeL),0).x;
+            e10=texelFetch(uCloudB,ivec3(q10,eyeL),0).x;
+            e01=texelFetch(uCloudB,ivec3(q01,eyeL),0).x;
+            e11=texelFetch(uCloudB,ivec3(q11,eyeL),0).x;
+        }
+        if(dist>min(min(e00,e10),min(e01,e11)))
+        {
+            vec4 acc;
+            if(dist>max(max(e00,e10),max(e01,e11)))
+            {
+                acc=textureLod(uCloudA,vec3(uvCloud,float(MEDIUM_EYE)),0.0);
+            }
+            else
+            {
+                const vec2 f=cp-vec2(c0);
+                const ivec2 q00=clamp(c0,ivec2(0),cmax);
+                const ivec2 q10=clamp(c0+ivec2(1,0),ivec2(0),cmax);
+                const ivec2 q01=clamp(c0+ivec2(0,1),ivec2(0),cmax);
+                const ivec2 q11=clamp(c0+ivec2(1,1),ivec2(0),cmax);
+                const float w00=(1.0-f.x)*(1.0-f.y);
+                const float w10=f.x*(1.0-f.y);
+                const float w01=(1.0-f.x)*f.y;
+                const float w11=f.x*f.y;
+                acc=vec4(0.0);
+                if(dist>e00) acc+=w00*texelFetch(uCloudA,ivec3(q00,eyeL),0); else acc.a+=w00;
+                if(dist>e10) acc+=w10*texelFetch(uCloudA,ivec3(q10,eyeL),0); else acc.a+=w10;
+                if(dist>e01) acc+=w01*texelFetch(uCloudA,ivec3(q01,eyeL),0); else acc.a+=w01;
+                if(dist>e11) acc+=w11*texelFetch(uCloudA,ivec3(q11,eyeL),0); else acc.a+=w11;
+            }
+            if(!(acc.a>=0.999 && dot(acc.rgb,vec3(1.0))<=1e-5))
+                color=color*clamp(acc.a,0.0,1.0)+max(acc.rgb,vec3(0.0));
+        }
+    }
+    imageStore(uMediumHdr,address,vec4(color,1.0));
+}

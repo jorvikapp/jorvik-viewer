@@ -1,0 +1,78 @@
+#version 450
+// vkclean -- SPLIT TRANSPARENCY, STAGE B1 WINNER COMPACTION (LLCleanBlendSplitVK::recordPickCompact):
+// Compacts the 16 pre-filtered g_bs_pick indirect command lists (2 classes x 2 sides x 4 regions)
+// IN-PLACE using the winner bitset built by clean_bs_pick_scan.comp, writing the winning draw counts
+// to ctrs[24 + listIdx] so g_bs_front submits only draws that actually won at least 1 screen pixel.
+//
+// 16 workgroups (gl_WorkGroupID.x = listIdx = (fb << 3) | (ds << 2) | region):
+//   ctrs[8  + listIdx] = source draw count written by clean_alpha_cull_split.comp
+//   ctrs[24 + listIdx] = compacted winner draw count read by g_bs_front
+//
+// In-place compaction is race-free: within each 256-entry chunk, every winning DrawCmd is loaded into
+// thread registers BEFORE the prefix-sum barrier, and written to outOff + ex <= base + lid AFTER the
+// barrier; future chunks only read >= base + 256 >= outOff + chunkWinners.
+// Shared memory: 256 * 4 = 1024 B. Push constants: 8 B.
+layout(local_size_x = 256) in;
+
+struct DrawCmd
+{
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer WinBits { uint win_bits[]; };
+layout(std430, set = 0, binding = 1) buffer BsPickCmd { DrawCmd cmds[]; };
+layout(std430, set = 0, binding = 2) buffer AlphaSplitCtr { uint ctrs[]; };
+
+layout(push_constant) uniform Push
+{
+    uint u_cap;
+    uint u_wordStride;
+} pc;
+
+shared uint s_scan[256];
+
+void main()
+{
+    const uint listIdx = gl_WorkGroupID.x;
+    if (listIdx >= 16u) return;
+    const uint lid = gl_LocalInvocationID.x;
+    const uint n = min(ctrs[8u + listIdx], pc.u_cap);
+    const uint listBase = listIdx * pc.u_cap;
+    const uint bitBase  = listIdx * pc.u_wordStride;
+    uint outOff = 0u;
+
+    for (uint base = 0u; base < n; base += 256u)
+    {
+        const uint idx = base + lid;
+        DrawCmd c;
+        uint win = 0u;
+        if (idx < n)
+        {
+            const uint word = win_bits[bitBase + (idx >> 5u)];
+            win = (word >> (idx & 31u)) & 1u;
+            if (win != 0u)
+                c = cmds[listBase + idx];
+        }
+        s_scan[lid] = win;
+        barrier();
+        for (uint step = 1u; step < 256u; step <<= 1u)
+        {
+            const uint add = lid >= step ? s_scan[lid - step] : 0u;
+            barrier();
+            s_scan[lid] += add;
+            barrier();
+        }
+        const uint ex = s_scan[lid] - win;
+        if (win != 0u)
+            cmds[listBase + outOff + ex] = c;
+        outOff += s_scan[255];
+        barrier();
+    }
+
+    if (lid == 0u)
+        ctrs[24u + listIdx] = outOff;
+}

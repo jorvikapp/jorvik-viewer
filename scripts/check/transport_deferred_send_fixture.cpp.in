@@ -1,0 +1,114 @@
+// Outbound sends the transport owner has no credit for (2026-11-11 (c)): the real deferral tail of
+// LLMessageSystem::sendTransportTemplateOnMain, pumpTransportDeferredSendsOnMain and
+// cancelTransportDeferredSendsOnMain (message.cpp), over a fake owner with a credit count.
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <deque>
+#include <vector>
+
+typedef int32_t S32;
+typedef uint8_t U8;
+struct LLHost { uint32_t getAddress() const { return 0x0100007f; } uint32_t getPort() const { return 13000; } };
+struct LLTransportEndpoint { uint32_t address = 0; uint16_t port = 0; };
+enum class LLTransportSnapshotState { Present, Absent, Unavailable };
+struct LLTransportCircuitSnapshot { LLTransportSnapshotState state = LLTransportSnapshotState::Absent; bool alive = false; uint64_t incarnation = 0; };
+struct Params { int clears = 0; void clear() { ++clears; } };
+
+struct LLMessageSystem
+{
+@SEND_STRUCT@;
+@LIMITS@
+    enum class TransportOfferResult { Sent, Full, Failed };
+    std::deque<TransportDeferredSend> mTransportDeferredSends;
+    size_t mTransportDeferredBytes = 0;
+    uint64_t mTransportSendsDeferred = 0, mTransportSendsCancelledAtStop = 0;
+    bool mSendReliable = false, mTransportStopRequested = false;
+    void* mTransportMainFacade = this;
+    uint64_t mTransportLoginGeneration = 1;
+    Params mReliablePacketParams;
+    S32 mSendSize = 0;
+
+    // The fake owner: `credits` sends accepted, then Full until credits come back.
+    unsigned credits = 0;
+    bool circuitAlive = true;
+    std::vector<uint64_t> wire;                 // tokens in the order the owner accepted them
+    std::vector<uint64_t> dropped, cancelled;   // tokens dropped (counted) / callbacks cancelled
+    TransportOfferResult offerTransportSendOnMain(TransportDeferredSend& send)
+    {
+        if (!credits) return TransportOfferResult::Full;
+        --credits; wire.push_back(send.sendToken);
+        return TransportOfferResult::Sent;
+    }
+    bool getCircuitSnapshot(const LLHost&, LLTransportCircuitSnapshot& c)
+    { c.state = LLTransportSnapshotState::Present; c.alive = circuitAlive; c.incarnation = 1; return true; }
+    bool transportCircuitRetiredOnMain(const LLTransportEndpoint&) { return false; }
+    bool cancelUnacceptedTransportCallback(uint64_t token) { cancelled.push_back(token); return true; }
+    void dropTransportDeferredSendOnMain(TransportDeferredSend& send, const char*) { dropped.push_back(send.sendToken); }
+
+    S32 deferrable(TransportDeferredSend send)
+    {
+@TAIL@
+    }
+    uint32_t pumpTransportDeferredSendsOnMain(uint32_t limit);
+    void cancelTransportDeferredSendsOnMain() noexcept;
+
+    S32 send(uint64_t token, bool reliable)
+    {
+        TransportDeferredSend s;
+        s.loginGeneration = 1; s.incarnation = 1; s.sendToken = token; s.reliable = reliable;
+        s.bytes.assign(10, U8(token));
+        mSendSize = 10;
+        return deferrable(s);
+    }
+};
+
+@PUMP@
+
+@CANCEL@
+
+static int failures = 0;
+#define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); ++failures; } } while (0)
+
+int main()
+{
+    // Credit available: sent at once.
+    {
+        LLMessageSystem m; m.credits = 1;
+        CHECK(m.send(1, true) == 10 && m.wire == std::vector<uint64_t>{1} && m.mTransportDeferredSends.empty());
+    }
+    // No credit: the send waits (reported sent to the caller, nothing dropped); later sends queue
+    // behind it even when a credit is back, and everything leaves in order as credits return.
+    {
+        LLMessageSystem m; m.credits = 0;
+        CHECK(m.send(1, true) == 10 && m.send(2, false) == 10);
+        CHECK(m.mTransportDeferredSends.size() == 2 && m.dropped.empty() && m.cancelled.empty() && m.wire.empty());
+        m.credits = 1;
+        CHECK(m.send(3, true) == 10);
+        CHECK(m.wire == std::vector<uint64_t>{1} && m.mTransportDeferredSends.size() == 2);
+        m.credits = 5;
+        CHECK(m.pumpTransportDeferredSendsOnMain(100) == 2);
+        CHECK((m.wire == std::vector<uint64_t>{1, 2, 3}) && m.mTransportDeferredSends.empty()
+              && m.mTransportDeferredBytes == 0 && m.dropped.empty());
+    }
+    // The deferral queue is bounded: past the cap a send is dropped and counted, not kept for ever.
+    {
+        LLMessageSystem m; m.credits = 0;
+        for (uint64_t t = 1; t <= LLMessageSystem::kTransportDeferredMaxSends; ++t) m.send(t, false);
+        CHECK(m.mTransportDeferredSends.size() == LLMessageSystem::kTransportDeferredMaxSends && m.dropped.empty());
+        CHECK(m.send(99999, true) == 0 && m.dropped == std::vector<uint64_t>{99999});
+    }
+    // A waiting send whose circuit closed is dropped (counted); the stop cancels the rest's callbacks.
+    {
+        LLMessageSystem m; m.credits = 0;
+        m.send(1, true); m.send(2, true);
+        m.circuitAlive = false; m.credits = 5;
+        m.pumpTransportDeferredSendsOnMain(1);
+        CHECK(m.dropped.size() >= 1 && m.dropped[0] == 1 && m.wire.empty());
+        LLMessageSystem n; n.credits = 0;
+        n.send(1, true); n.send(2, false);
+        n.cancelTransportDeferredSendsOnMain();
+        CHECK(n.mTransportDeferredSends.empty() && n.cancelled == std::vector<uint64_t>{1} && n.mTransportSendsCancelledAtStop == 2);
+    }
+    return failures ? 1 : 0;
+}
