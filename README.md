@@ -1,72 +1,56 @@
-# Slipstream Viewer
+# Jorvik Viewer
 
-<img src="indra/newview/icons/slipstream/png/slipstream-icon-128.png" width="96" alt="Slipstream">
+<img src="indra/newview/icons/jorvik-icon-source.png" width="96" alt="Jorvik Viewer">
 
-A third-party viewer for Second Life, built around a **GPU-driven Vulkan renderer**. Slipstream began
-as a fork of Alchemy Viewer (itself built on Linden Lab's viewer) and is now developed independently:
-the render pipeline has been rewritten from scratch, and features from other open source viewers,
-plus our own, are folded in.
+A viewer for **OpenSim** grids and Second Life, by Xuruh. Jorvik is based on
+[Slipstream Viewer](https://git.slipstreamviewer.org/sky_line/Slipstream), which is itself a fork of
+Alchemy Viewer and Linden Lab's viewer. It keeps Slipstream's Vulkan renderer and adds
+OpenSim and hypergrid support, plus an Alchemy-style dark look.
 
-> This software is not provided or supported by Linden Lab, the makers of Second Life.
+> **Status:** alpha. Linux x86_64 and Windows x64. Please report problems on the
+> [issue tracker](https://github.com/jorvikapp/jorvik-viewer/issues).
 
-> **Status:** beta. Linux x86_64 and Windows x64. Please report problems on the
-> [issue tracker](https://git.slipstreamviewer.org/sky_line/Slipstream/issues).
+> This software is not provided or supported by Linden Lab, the makers of Second Life, or by the
+> Slipstream or Alchemy projects.
 
-- Website and downloads: <https://slipstreamviewer.org>
-- Help wiki: <https://slipstreamviewer.org/wiki/>
-- Privacy policy: <https://slipstreamviewer.org/privacy.html> (we collect no data)
+## What Jorvik adds
 
-## Why
+**OpenSim support**
+- **Avatar appearance:** on grids without a server-side baking service, Jorvik sends your outfit
+  as soon as it loads, so other people see you dressed instead of as a cloud. You see your own
+  outfit straight away too.
+- **Outfits and inventory:** grids that don't support the newer inventory system get the
+  older-style messages instead, so wearing and changing outfits works.
+- **Profiles and other avatars:** profiles load on grids without the newer profile service, and
+  other avatars' bakes are fetched as ordinary textures where needed.
+- **Textures** that a grid fails to deliver the first time are requested again.
+- Grids that don't send account benefits get sensible defaults.
 
-Second Life viewers traditionally render the way they did in 2007: the CPU walks the scene every
-frame, binds state and issues draw calls one face at a time. In busy places (clubs, crowds, mainland)
-the CPU becomes the bottleneck long before the GPU does. Slipstream moves that work onto the GPU.
+**Hypergrid and stability**
+- Fixed a crash when visiting regions larger than 256 m (var-regions) over the hypergrid.
+- Fixed a minimap crash when entering a neighbouring region.
 
-On an RTX 5090, a busy scene that runs around **24 FPS** in a conventional GL-based viewer runs around
-**90 FPS** here; quieter scenes hit the monitor's refresh rate. Numbers vary a lot by scene and
-hardware; these are indicative, not a benchmark.
+**Look and usability**
+- An Alchemy-style dark theme, recreated from Linden Lab's openly licensed skin images (see
+  `indra/newview/skins/default/textures/JORVIK_SKIN_PROVENANCE.md`).
+- Classic bitmap icons by default.
+- Fixed buttons and settings tabs glowing too brightly on hover with the Vulkan renderer.
+- Name tags say why an avatar is grey: **Over complexity limit (N)** or **Over render time limit**.
 
-## The render engine
+**Privacy**
+- Slipstream's auto-updater, bug-report and telemetry addresses are blanked, so Jorvik
+  doesn't contact Slipstream's servers while you use it.
 
-The Vulkan renderer owns the scene on the GPU. The CPU's per-frame job shrinks to streaming *changes*
-and dispatching a handful of compute and indirect draws.
+## Inherited from Slipstream
 
-- **Persistent GPU scene.** Every visible face lives in a persistent instance buffer (transform,
-  material, bounds, flags) and a shared vertex/index buffer. Objects are uploaded when they change,
-  not every frame.
-- **Bindless materials and textures.** One large descriptor table holds every resident texture, and
-  materials index into it. There are no per-draw binds.
-- **Compute culling + multi-draw indirect.** A compute pass does frustum culling, LOD
-  selection and bucket sorting (opaque, alpha-mask, alpha-blend, rigged, …) and writes indirect draw
-  commands. The whole world draws in a few `vkCmdDrawIndexedIndirectCount` calls.
-- **Depth pre-pass.** A depth-only pass over the same indirect draws, then the lit pass with
-  depth-equal tests, so every pixel is shaded exactly once.
-- **Clustered local lighting.** Point lights and projectors are culled into screen-space clusters.
-- **GPU skinning and animation.** Skin palettes and other avatars' animation are evaluated on the GPU,
-  with a pre-skin compute pass feeding the rigged draws. Flexible prims are skinned on the GPU too.
-- **Streaming that follows visibility.** Texture residency and quality follow what the GPU culler
-  actually sees, with async uploads, a staging ring and a VRAM budget.
-- **Modern post-processing.** HDR with seven tone mappers, bloom, SSR, reflection probes, planar
-  mirrors, SSAO / GTAO ambient occlusion, depth of field, and FXAA / SMAA / TAA with temporal upscaling.
-
-The legacy OpenGL pipeline has been removed.
-
-## Highlights
-
-- **Hardware ray tracing (RTX 20-series / RX 6000 and newer):** ray-traced sun, moon and projector
-  shadows with adjustable softness. They're exact, don't leak through walls, and keep up with moving
-  stage lights.
-- **Shadow maps done properly:** cascaded sun shadows with Gaussian or contact-hardening (PCSS)
-  filtering, and a large, cached projector-shadow budget.
-- **VR (beta)** through OpenXR: Start in VR on the login screen. Setup, controls and settings:
-  [doc/vr.md](doc/vr.md); full-body tracking: [doc/vr_body_tracking.md](doc/vr_body_tracking.md).
-- **Photo Studio**: colour grading, curves, scopes, tone mapping, depth of field, sky
-  effects.
-- **Third-person shooter camera** (Preferences → Move & View), pie menus, live font switching with
-  **Add Font…**, sim-wide @mentions, snapshot presets up to 10240 × 4320, and **Import from Another
-  Viewer** for your old settings.
-
-See the [features page](https://slipstreamviewer.org/wiki/features/) for the full list.
+- **Vulkan renderer** that keeps the scene on the GPU: compute culling, multi-draw indirect,
+  bindless materials, clustered lighting and GPU skinning. This makes busy places like clubs and
+  crowds much smoother than in older OpenGL viewers.
+- **Hardware ray-traced shadows** on RTX 20-series / RX 6000 and newer, plus cascaded shadow maps.
+- **VR (beta)** through OpenXR: see [doc/vr.md](doc/vr.md) and
+  [doc/vr_body_tracking.md](doc/vr_body_tracking.md).
+- Photo Studio, pie menus, a third-person shooter camera, area search, an LSL preprocessor and
+  **Import from Another Viewer** for your old settings.
 
 ## Requirements
 
@@ -74,49 +58,56 @@ See the [features page](https://slipstreamviewer.org/wiki/features/) for the ful
 - **Windows:** Windows 10 or 11, x64.
 - **GPU:** a Vulkan 1.3 driver: NVIDIA GTX 750 / 900 series or newer, AMD RX 400 series or newer
   (any GCN Radeon on Linux), or Intel HD/UHD 500 / 600 series or newer.
-- Ray-traced features need `VK_KHR_ray_query` (NVIDIA RTX 20-series+, AMD RX 6000+). Without it,
+- Ray-traced shadows need `VK_KHR_ray_query` (NVIDIA RTX 20-series+, AMD RX 6000+). Without it,
   everything else still works.
 
 ## Download
 
-Builds are published on the [website](https://slipstreamviewer.org/#download) and as
-[releases](https://git.slipstreamviewer.org/sky_line/Slipstream/releases), each with a SHA-256
-checksum.
+Builds are on the [releases page](https://github.com/jorvikapp/jorvik-viewer/releases), with
+SHA-256 checksums.
 
-- **Windows:** run `Slipstream_<version>_Setup.exe` (per-user install, no admin prompt), or unzip
-  `Slipstream_<version>_win64.zip` and run `SlipstreamViewer.exe`.
-- **Linux:** unpack `Slipstream_<version>_x86_64.tar.xz` and run `./slipstream`.
+- **Windows:** run `Jorvik_Viewer_<version>_Setup.exe` (installs for your user only, no admin
+  prompt), or unzip `Jorvik_Viewer_<version>_win64.zip` and run `JorvikViewer.exe`.
+- **Linux:** unpack `Jorvik_Viewer_<version>_x86_64.tar.gz` and run `./jorvik-viewer`.
+
+Settings live in `~/.jorvikviewer` on Linux and `%APPDATA%\JorvikViewer` on Windows, so Jorvik
+doesn't touch Slipstream's or Alchemy's settings.
 
 ## Building
 
-Slipstream builds on Linux; the Windows version is cross-compiled from Linux with clang-cl and xwin.
+Jorvik builds on Linux. The Windows version is cross-compiled from Linux with clang-cl and
+[xwin](https://github.com/Jake-Shadle/xwin).
 
 ```sh
 make            # venv + dependencies + configure + build + package
 make run        # launch the packaged viewer
-make windows    # cross-build the Windows x64 package
+make windows    # cross-build the Windows x64 package (needs clang/lld/llvm, xwin, 7z; nsis for Setup.exe)
 make help       # every target and override
 ```
 
-The first build downloads about 1 GB of prebuilt third-party libraries. Package lists and the
-Windows toolchain setup are on the wiki's
-[building page](https://slipstreamviewer.org/wiki/building/).
+The system packages a Linux build needs are listed at the top of the `Makefile`. The Windows
+prerequisites are listed at the top of `scripts/wincross/build.sh`. The first build downloads
+about 1 GB of prebuilt third-party libraries.
+
+Pushing a tag like `v1.7.0-alpha.1` runs the GitHub Actions workflow in
+`.github/workflows/build.yml`, which builds both platforms and publishes a release.
 
 ## Credits and license
 
-Slipstream is built on [Linden Lab's Second Life viewer](https://github.com/secondlife/viewer) and
-the work of the [Alchemy Viewer](https://github.com/AlchemyViewer/Alchemy) project, and includes
-RLVa. Some features are ported from other open source viewers:
+Jorvik Viewer is by **Xuruh**, and is built on:
 
+- [Slipstream Viewer](https://git.slipstreamviewer.org/sky_line/Slipstream) by Sky Line, Copyright (C) 2026
+  Bluefast Studios: the Vulkan renderer and most of the viewer.
+- [Alchemy Viewer](https://github.com/AlchemyViewer/Alchemy): the base Slipstream forked from, and
+  the colour scheme Jorvik's look follows.
+- [Linden Lab's Second Life viewer](https://github.com/secondlife/viewer), including RLVa.
 - [Firestorm Viewer](https://www.firestormviewer.org/) (The Phoenix Firestorm Project, Inc. and
-  contributors, including Ansariel Hiller, Cinder Roxley and Techwolf Lupindo): area search,
-  teleport history, LSL preprocessor, virtual trackpad, pie menus, the Contacts window. The LSL
-  preprocessor is Copyright (c) 2010 Modular Systems (BSD license; see
+  contributors): OpenSim avatar baking approach, area search, teleport history, LSL preprocessor,
+  pie menus and more. The LSL preprocessor is Copyright (c) 2010 Modular Systems (BSD license; see
   `indra/newview/licenses-*.txt`).
-- [Black Dragon Viewer](https://github.com/NiranV/Black-Dragon-Viewer) by NiranV Dean: camera tools,
-  camera recording and playback, bone camera and head tracking, depth of field focus modes,
-  right-click-drag orbit.
+- [Black Dragon Viewer](https://github.com/NiranV/Black-Dragon-Viewer) by NiranV Dean: camera tools
+  and depth of field focus modes.
 
 Original copyright headers are kept in the ported files. Source is licensed under the LGPL 2.1; see
 `doc/LICENSE-source.txt` and `doc/LGPL-license.txt`. Second Life and related marks belong to Linden
-Research, Inc. Slipstream is not affiliated with or endorsed by Linden Lab.
+Research, Inc. Jorvik is not affiliated with or endorsed by Linden Lab.
