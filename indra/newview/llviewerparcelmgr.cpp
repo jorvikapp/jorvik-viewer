@@ -1016,6 +1016,13 @@ bool LLViewerParcelMgr::inAgentParcel(const LLVector3d &pos_global) const
     S32 row =    S32(pos_region.mV[VY] / PARCEL_GRID_STEP_METERS);
     S32 column = S32(pos_region.mV[VX] / PARCEL_GRID_STEP_METERS);
 
+    // Var-regions (OpenSim) can put the agent past 256m; the overlay only
+    // covers 256m, so don't read past its end.
+    if (row < 0 || column < 0 || row >= mParcelsPerEdge || column >= mParcelsPerEdge)
+    {
+        return false;
+    }
+
     if (mAgentParcelOverlay[row*mParcelsPerEdge + column])
     {
         return true;

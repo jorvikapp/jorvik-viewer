@@ -998,7 +998,7 @@ LLVector3 LLSurface::resolveNormalGlobal(const LLVector3d& pos_global) const
 // static
 bool LLSurface::isSmoothing()
 {
-    static LLCachedControl<bool> s_smooth(gSavedSettings, "RenderVKTerrainSmooth", true);
+    static LLCachedControl<bool> s_smooth(gSavedSettings, "RenderVKTerrainSmooth", false);
     return s_smooth;
 }
 

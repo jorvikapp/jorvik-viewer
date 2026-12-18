@@ -443,6 +443,16 @@ void LLViewerParcelOverlay::uncompressLandOverlay(S32 chunk, U8* packed_overlay)
     S32 size = mParcelGridsPerEdge * mParcelGridsPerEdge;
     S32 chunk_size = size / PARCEL_OVERLAY_CHUNKS;
 
+    // OpenSim var-regions (larger than 256m) send more than
+    // PARCEL_OVERLAY_CHUNKS pieces; the overlay is sized for one 256m region,
+    // so anything past it would overwrite the heap. Drop those pieces.
+    if (chunk < 0 || chunk >= PARCEL_OVERLAY_CHUNKS || !packed_overlay)
+    {
+        LL_WARNS_ONCE("ParcelOverlay") << "Ignoring parcel overlay chunk " << chunk
+            << " (region larger than 256m?)" << LL_ENDL;
+        return;
+    }
+
     memcpy(mOwnership + chunk*chunk_size, packed_overlay, chunk_size);      /*Flawfinder: ignore*/
 
     // Force property lines and overlay texture to update

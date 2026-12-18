@@ -4136,6 +4136,7 @@ void LLViewerRegionImpl::buildCapabilityNames(LLSD& capabilityNames)
     capabilityNames.append("UploadBakedTexture");
     capabilityNames.append("UserInfo");
     capabilityNames.append("ViewerAsset");
+    capabilityNames.append("GetTexture");   // #OpenSim: fallback after a ViewerAsset 404 (lltexturefetch.cpp)
     capabilityNames.append("ViewerBenefits");
     capabilityNames.append("ViewerMetrics");
     capabilityNames.append("ViewerStartAuction");

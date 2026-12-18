@@ -618,6 +618,7 @@ private:
     bool mInCache;
     bool                        mCanUseHTTP;
     S32 mRetryAttempt;
+    bool mTriedGetTexture = false;   // #OpenSim: one retry through the GetTexture capability after a 404
     S32 mActiveCount;
     LLCore::HttpStatus mGetStatus;
     std::string mGetReason;
@@ -1725,6 +1726,26 @@ bool LLTextureFetchWorker::doWork(S32 param)
                             mUrl.clear();
                             ++mRetryAttempt;
                             mLastRegionId.setNull();
+                            setState(INIT);
+                            return false;
+                        }
+                    }
+
+                    // #OpenSim: Slipstream fetches only through ViewerAsset. OpenSim grids
+                    // also offer the older GetTexture service (what Firestorm uses there),
+                    // which can find assets ViewerAsset answers 404 for (other avatars' mesh
+                    // body and clothing textures stayed grey): try it once before failing.
+                    if (!mTriedGetTexture && mCanUseHTTP && cur_size <= 0 && mFTType == FTT_DEFAULT)
+                    {
+                        LLViewerRegion* gt_region = getRegion();
+                        if (!gt_region) gt_region = gAgent.getRegion();
+                        const std::string get_texture = gt_region ? gt_region->getCapability("GetTexture") : std::string();
+                        if (!get_texture.empty() && mUrl.rfind(get_texture, 0) != 0)
+                        {
+                            mTriedGetTexture = true;
+                            LL_INFOS_ONCE(LOG_TXT) << "Texture 404 through ViewerAsset: retrying through GetTexture" << LL_ENDL;
+                            setUrl(get_texture + "/?texture_id=" + mID.asString());
+                            mCanUseCapability = true;
                             setState(INIT);
                             return false;
                         }
