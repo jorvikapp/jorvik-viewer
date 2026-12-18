@@ -126,8 +126,11 @@ void LLAvatarPropertiesProcessor::sendRequest(const LLUUID& avatar_id, EAvatarPr
         }
         else
         {
-            // Don't sent UDP request for APT_PROPERTIES
-            LL_WARNS() << "No cap_url for APT_PROPERTIES, request for " << avatar_id << " is not sent" << LL_ENDL;
+            // OpenSim grids have no AgentProfile capability: ask over UDP
+            // instead. processAvatarPropertiesReply() hands the reply to the
+            // APT_PROPERTIES observers too, so the profile panel fills in.
+            addPendingRequest(avatar_id, APT_PROPERTIES);
+            sendAvatarPropertiesRequestMessage(avatar_id);
         }
         return;
     }
@@ -424,6 +427,17 @@ void LLAvatarPropertiesProcessor::processAvatarLegacyPropertiesReply(LLMessageSy
     // Request processed, no longer pending
     self->removePendingRequest(avatar_data.avatar_id, APT_PROPERTIES_LEGACY);
     self->notifyObservers(avatar_data.avatar_id, &avatar_data, APT_PROPERTIES_LEGACY);
+
+    // Without the AgentProfile capability (OpenSim) this UDP reply is the only
+    // answer an APT_PROPERTIES request gets: pass it on in that form as well.
+    if (self->isPendingRequest(avatar_data.avatar_id, APT_PROPERTIES))
+    {
+        LLAvatarData full_data(avatar_data);
+        full_data.hide_age = false;
+        full_data.allow_publish = (avatar_data.flags & AVATAR_ALLOW_PUBLISH) != 0;
+        self->removePendingRequest(avatar_data.avatar_id, APT_PROPERTIES);
+        self->notifyObservers(avatar_data.avatar_id, &full_data, APT_PROPERTIES);
+    }
 }
 
 void LLAvatarPropertiesProcessor::processAvatarInterestsReply(LLMessageSystem* msg, void**)

@@ -468,7 +468,7 @@ http://secondlife.com/support for help fixing this problem.
 	<string name="PreparingShadersCount">Preparing shaders... [DONE] of [TOTAL]</string>
 	<string name="GraphicsRecovering">Graphics driver reset -- recovering...</string>
 	<string name="GraphicsRecoveringWait">Graphics driver reset. Recovering, please wait (this can take up to 30 seconds; you are still connected).</string>
-	<string name="GraphicsRecovered">Slipstream prevented a graphics crash: the graphics driver reset and the display was rebuilt. Scenery may take a moment to reload. Details: Help > Report Bug.</string>
+	<string name="GraphicsRecovered">Jorvik Viewer prevented a graphics crash: the graphics driver reset and the display was rebuilt. Scenery may take a moment to reload. Details: Help > Report Bug.</string>
 	<string name="AvatarEditingAppearance">Editing appearance</string>
 	<string name="AvatarLoading">Loading</string>
 	<string name="AvatarAway">Away</string>
@@ -3241,12 +3241,12 @@ If you continue to receive this message, contact the [SUPPORT_SITE].
     <string name="MBOutOfMemoryErr">
         [APP_NAME]'s request for memory failed. Application can't proceed and will be closed.
 
-If your computer's RAM is low, quit any heavy applications before running Slipstream, allocate a page file or reduce graphical settings like draw distance.
+If your computer's RAM is low, quit any heavy applications before running Jorvik Viewer, allocate a page file or reduce graphical settings like draw distance.
     </string>
     <string name="MBMissingFile">
         [APP_NAME] couldn't access or find some of the files it needs and will be closed.
 
-Please reinstall viewer from https://git.slipstreamviewer.org/sky_line/Slipstream/releases and contact the Slipstream Viewer team if issue persists after reinstall.
+Please reinstall viewer from https://git.slipstreamviewer.org/sky_line/Slipstream/releases and contact the Jorvik Viewer team if issue persists after reinstall.
     </string>
 
     <!-- Avatar Shape Information -->
@@ -6006,7 +6006,7 @@ Sections not recognised (skipped): [SECTIONS]</string>
   <string name="NewUIPinUpload">Upload</string>
   <string name="NewUIPinPath">Top bar</string>
   <!-- #703 the login card (ssnewuilogincard.cpp) -->
-  <string name="NewUILoginTitle">Slipstream</string>
+  <string name="NewUILoginTitle">Jorvik Viewer</string>
   <string name="NewUILoginUsername">Username</string>
   <string name="NewUILoginPassword">Password</string>
   <string name="NewUILoginShow">Show</string>

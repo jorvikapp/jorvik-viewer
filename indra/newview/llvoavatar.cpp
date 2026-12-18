@@ -2742,8 +2742,10 @@ LLViewerFetchedTexture *LLVOAvatar::getBakedTextureImage(const U8 te, const LLUU
 
         if (url.empty())
         {
-            LL_WARNS() << "unable to determine URL for te " << te << " uuid " << uuid << LL_ENDL;
-            return NULL;
+            // No appearance service (OpenSim grids): the bake is an ordinary
+            // asset on the grid, so fetch it through the normal texture path.
+            LL_DEBUGS("Avatar") << avString() << "no appearance service URL; fetching bake " << uuid << " as a texture" << LL_ENDL;
+            return LLViewerTextureManager::getFetchedTexture(uuid, FTT_DEFAULT, true, LLGLTexture::BOOST_NONE, LLViewerTexture::LOD_TEXTURE);
         }
         LL_DEBUGS("Avatar") << avString() << "get server-bake image from URL " << url << LL_ENDL;
         result = LLViewerTextureManager::getFetchedTextureFromUrl(
@@ -6512,8 +6514,8 @@ const std::string LLVOAvatar::getImageURL(const U8 te, const LLUUID &uuid)
     const std::string& appearance_service_url = LLAppearanceMgr::instance().getAppearanceServiceURL();
     if (appearance_service_url.empty())
     {
-        // Probably a server-side issue if we get here:
-        LL_WARNS() << "AgentAppearanceServiceURL not set - Baked texture requests will fail" << LL_ENDL;
+        // Normal on OpenSim grids; getBakedTextureImage() falls back to the texture fetch.
+        LL_WARNS_ONCE("Avatar") << "AgentAppearanceServiceURL not set - fetching bakes as ordinary textures" << LL_ENDL;
         return url;
     }
 
