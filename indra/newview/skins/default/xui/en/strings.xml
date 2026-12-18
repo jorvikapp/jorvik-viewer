@@ -471,6 +471,8 @@ http://secondlife.com/support for help fixing this problem.
 	<string name="GraphicsRecovered">Jorvik Viewer prevented a graphics crash: the graphics driver reset and the display was rebuilt. Scenery may take a moment to reload. Details: Help > Report Bug.</string>
 	<string name="AvatarEditingAppearance">Editing appearance</string>
 	<string name="AvatarLoading">Loading</string>
+	<string name="AvatarTooComplex">Over complexity limit ([COMPLEXITY])</string>
+	<string name="AvatarTooSlow">Over render time limit</string>
 	<string name="AvatarAway">Away</string>
 	<string name="AvatarDoNotDisturb">Do not disturb</string>
 	<string name="AvatarAutoResponse">Auto-response</string>

@@ -679,6 +679,18 @@ void LLButton::draw()
     static LLCachedControl<bool> sEnableButtonFlashing(*LLUI::getInstance()->mSettingGroups["config"], "EnableButtonFlashing", true);
     F32 alpha = mUseDrawContextAlpha ? getDrawContext().mAlpha : getCurrentTransparency();
 
+    // Jorvik: a hover highlight whose mouse-leave was missed (e.g. tab buttons in
+    // Preferences) stayed lit; drop it once the pointer is no longer over us.
+    if (mNeedsHighlight && !hasMouseCapture())
+    {
+        S32 local_x = 0, local_y = 0;
+        LLUI::getInstance()->getMousePositionLocal(this, &local_x, &local_y);
+        if (!pointInView(local_x, local_y))
+        {
+            setHighlight(false);
+        }
+    }
+
     bool pressed_by_keyboard = false;
     if (hasFocus())
     {

@@ -735,6 +735,9 @@ LLVOAvatar::LLVOAvatar(const LLUUID& id,
     mNameAlpha(0.f),
     mRenderGroupTitles(sRenderGroupTitles),
     mNameCloud(false),
+    mNameTooComplex(false),
+    mNameTooSlow(false),
+    mNameComplexity(0),
     mFirstTEMessageReceived(false),
     mFirstAppearanceMessageReceived(false),
     mCulled(false),
@@ -3711,6 +3714,11 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
     bool is_friend = (fRlvShowAvName) && (isBuddy());
 // [/RLVa:KB]
     bool is_cloud = getHasMissingParts();
+    // Jorvik: say why an avatar is drawn as a plain grey/coloured shape
+    // ("jelly doll"): over the complexity limit, or too slow to render.
+    const bool is_too_complex = !isSelf() && isTooComplex();
+    const bool is_too_slow = !isSelf() && !is_too_complex && isTooSlow();
+    const U32 tag_complexity = is_too_complex ? mVisualComplexity : 0;
 
     if (is_appearance != mNameAppearance)
     {
@@ -3735,7 +3743,10 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
         || is_muted != mNameMute
         || is_appearance != mNameAppearance
         || is_friend != mNameFriend
-        || is_cloud != mNameCloud)
+        || is_cloud != mNameCloud
+        || is_too_complex != mNameTooComplex
+        || is_too_slow != mNameTooSlow
+        || tag_complexity != mNameComplexity)
     {
         // #703 (decision 20, boards 20 and 20b): the name semibold in its colour (the friend blue,
         // a per-person colour or the text colour), the status, group title and user name smaller in
@@ -3759,6 +3770,28 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
         };
 
         clearNameTag();
+
+        if (is_too_complex || is_too_slow)
+        {
+            std::string line;
+            if (is_too_complex)
+            {
+                LLStringUtil::format_map_t args;
+                std::string num = llformat("%u", tag_complexity);
+                for (S32 i = (S32)num.length() - 3; i > 0; i -= 3)
+                {
+                    num.insert((size_t)i, ",");
+                }
+                args["[COMPLEXITY]"] = num;
+                line = LLTrans::getString("AvatarTooComplex", args);
+            }
+            else
+            {
+                line = LLTrans::getString("AvatarTooSlow");
+            }
+            static LLUIColor s_over_limit_color = LLUIColorTable::instance().getColor("NameTagOverLimit", LLColor4(1.f, 0.6f, 0.2f, 1.f));
+            addNameTagLine(line, s_over_limit_color, LLFontGL::NORMAL, LLHUDNameTag::getTagCaptionFont());
+        }
 
         if (is_away || is_muted || is_do_not_disturb || is_autoresponse || is_appearance)
         {
@@ -3888,6 +3921,9 @@ void LLVOAvatar::idleUpdateNameTagText(bool new_name)
         mNameAppearance = is_appearance;
         mNameFriend = is_friend;
         mNameCloud = is_cloud;
+        mNameTooComplex = is_too_complex;
+        mNameTooSlow = is_too_slow;
+        mNameComplexity = tag_complexity;
         mTitle = title ? title->getString() : "";
         LLStringFn::replace_ascii_controlchars(mTitle,LL_UNKNOWN_CHAR);
         new_name = true;

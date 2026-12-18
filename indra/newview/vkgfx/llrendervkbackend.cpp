@@ -577,8 +577,10 @@ void LLRenderVKBackend::setSceneBlendType(U32 type)
     switch (type)
     {
         case LLRender::BT_ALPHA:   gVK.setSceneBlendType(BT_ALPHA);   break;
-        case LLRender::BT_ADD:
-        case LLRender::BT_ADD_WITH_ALPHA: gVK.setSceneBlendType(BT_ADD); break;
+        case LLRender::BT_ADD:     gVK.setSceneBlendType(BT_ADD);     break;
+        // Jorvik: LL's factors (src alpha, one). Mapping this to plain BT_ADD ignored the
+        // source alpha, so a 15% button hover glow was added at full strength.
+        case LLRender::BT_ADD_WITH_ALPHA: gVK.blendFunc(BF_SOURCE_ALPHA, BF_ONE); break;
         case LLRender::BT_MULT:
         case LLRender::BT_MULT_ALPHA:
         case LLRender::BT_MULT_X2: gVK.setSceneBlendType(BT_MULT);     break;

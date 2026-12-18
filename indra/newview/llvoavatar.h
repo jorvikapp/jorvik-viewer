@@ -1288,6 +1288,9 @@ private:
     bool            mNameAppearance;
     bool            mNameFriend;
     bool            mNameCloud;
+    bool            mNameTooComplex;
+    bool            mNameTooSlow;
+    U32             mNameComplexity;
     F32             mNameAlpha;
     bool            mRenderGroupTitles;
 
