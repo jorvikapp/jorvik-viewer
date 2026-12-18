@@ -89,7 +89,7 @@ jobs:
           set -euo pipefail
           ccache -z
           export CMAKE_BUILD_PARALLEL_LEVEL=$(nproc)
-          make build RUN_CHECKS=0 \
+          make build RUN_CHECKS=0 FAST_TOOLS=1 \
             VIEWER_CHANNEL="${{ steps.ver.outputs.CHANNEL }}" BUILD_ID="${{ steps.ver.outputs.BUILD }}" \
             SL_3P_CACHE="$SL_3P_CACHE"
           ccache -s
