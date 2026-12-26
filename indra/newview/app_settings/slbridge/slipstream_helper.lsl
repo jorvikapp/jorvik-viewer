@@ -347,7 +347,7 @@ command(string msg)
             gAsked = llDeleteSubList(gAsked, previous, previous + 1);
         gAsked = llList2List(gAsked + [target, tag], -16, -1);
         llDialog(target, llGetDisplayName(gOwner) + " (" + llKey2Name(gOwner)
-            + ") wants to pose your avatar.\n\nThe pose is only shown in Slipstream viewers, and you can stop it at any time.",
+            + ") wants to pose your avatar.\n\nThe pose is only shown in Jorvik viewers, and you can stop it at any time.",
             ["Accept" + version + " " + tag, "Deny" + version + " " + tag], CONSENT_CHANNEL);
     }
     else if (cmd == "end")

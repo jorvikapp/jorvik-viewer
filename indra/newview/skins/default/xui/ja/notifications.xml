@@ -3625,12 +3625,12 @@ Your L$ balance is shown in the upper-right.
 	<notification name="MeshUploadErrorDetails">
 		[LABEL]をアップロードできませんでした：[MESSAGE]
 [DETAILS]
-詳しくは、Slipstream.logをご覧ください。
+詳しくは、Jorvik.logをご覧ください。
 	</notification>
 	<notification name="MeshUploadError">
 		[LABEL]をアップロードできませんでした：[MESSAGE]
 
-詳しくは、Slipstream.logをご覧ください。
+詳しくは、Jorvik.logをご覧ください。
 	</notification>
 	<notification name="MeshUploadPermError">
 		メッシュのアップロード許可をリクエスト時にエラーが発生しました。

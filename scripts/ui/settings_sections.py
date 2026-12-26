@@ -10,14 +10,14 @@ is written here, not left to the order of the classic files.
 # The side list: eleven sections of settings, then (under a line) four pages that are not settings.
 SECTIONS = ['Graphics', 'Sound and voice', 'Chat and people', 'Camera and movement', 'Controls', 'Combat', 'VR',
             'Privacy and safety', 'Building and uploads', 'Interface', 'Network and updates']
-PAGES = ['Performance', 'Debug settings', 'Report a problem', 'About Slipstream']
+PAGES = ['Performance', 'Debug settings', 'Report a problem', 'About Jorvik']
 
 # The classic area names (control-mapping.csv, settings_meta.py) -> sections.
 AREAS = {'Graphics & Display': 'Graphics', 'Audio & Voice': 'Sound and voice', 'Chat & People': 'Chat and people',
          'Camera & Movement': 'Camera and movement', 'Privacy & Safety': 'Privacy and safety',
          'Building & Uploads': 'Building and uploads', 'Interface': 'Interface', 'Network & Cache': 'Network and updates',
          'Advanced & Updates': 'Network and updates', 'Performance + Statistics': 'Performance', 'Logs & Reports': 'Report a problem',
-         'About': 'About Slipstream', 'Advanced / Debug': 'Debug settings'}
+         'About': 'About Jorvik', 'Advanced / Debug': 'Debug settings'}
 
 # Tabs in their order. A section of one tab shows no tab strip (its heading names it).
 TABS = {
@@ -33,8 +33,8 @@ TABS = {
     'Interface': ['General', 'Name tags', 'Colors', 'Skins and fonts', 'Size and tips', 'Menus and renderer'],
     'Network and updates': ['Connection', 'Updates and cache'],
     'Performance': ['Metrics', 'Controls', 'Capture'],
-    'Report a problem': ['Report a problem', 'My reports and follow-up', 'Payload preview', 'Usage statistics'],
-    'About Slipstream': ['Version and system', 'Credits', 'Licenses'],
+    'Report a problem': ['Report a problem', 'My reports and follow-up', 'Payload preview'],
+    'About Jorvik': ['Version and system', 'Credits', 'Licenses'],
     'Debug settings': ['Internal settings'],
 }
 
@@ -186,7 +186,6 @@ _put('Privacy and safety', 'Privacy', 'Look at', 'SlipstreamLookAtShow', 'Slipst
      'EnableLookAtTarget', 'LimitLookAtTarget', 'LimitLookAtTargetDistance')
 _put('Privacy and safety', 'Privacy', 'Discord', 'SlipstreamDiscordEnabled')
 _put('Privacy and safety', 'Privacy', 'RLVa', 'RestrainedLove')
-_put('Report a problem', 'Usage statistics', 'Usage statistics', '@usage_statistics_enabled', '@usage_statistics_preview')
 
 # Building and uploads.
 _put('Building and uploads', 'Building', 'New prims', 'SlipstreamNewPrimSizeEnabled', 'SlipstreamNewPrimSizeX', 'SlipstreamNewPrimSizeY',
@@ -256,7 +255,6 @@ _TAB = {('Chat & People', 'Conversation layout'): ('Chat and people', 'Conversat
         ('Privacy & Safety', 'Privacy & sharing'): ('Privacy and safety', 'Privacy'),
         ('Privacy & Safety', 'RLVa'): ('Privacy and safety', 'Privacy'),
         ('Privacy & Safety', 'Safety'): ('VR', 'VR'),
-        ('Privacy & Safety', 'Telemetry'): ('Report a problem', 'Usage statistics'),
         ('Building & Uploads', 'Building defaults'): ('Building and uploads', 'Building'),
         ('Building & Uploads', 'Uploads'): ('Building and uploads', 'Uploads'),
         ('Interface', 'Language & interface'): ('Interface', 'General'),
@@ -388,7 +386,7 @@ def column_starts():
 
 def meta_order(row):
     """The pages that are not settings open on their main content (was ssnewuiprefsmodel.h's select)."""
-    if row['area'] == 'About Slipstream':
+    if row['area'] == 'About Jorvik':
         return {'Version and system': 0, 'Credits': 1}.get(row['group'], 2)
     if row['area'] == 'Report a problem':
         return {'Report a problem': 0, 'Payload preview': 1, 'My reports and follow-up': 2}.get(row['group'], 3)

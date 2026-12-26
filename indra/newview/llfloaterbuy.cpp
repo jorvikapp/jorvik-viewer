@@ -34,6 +34,9 @@
 
 #include "llfloaterbuy.h"
 
+#include <functional>
+
+#include "jvhypergrid.h"
 #include "llagent.h"            // for agent id
 #include "llinventorymodel.h"   // for gInventory
 #include "llfloaterreg.h"
@@ -47,6 +50,48 @@
 #include "lluictrlfactory.h"
 #include "llviewerwindow.h"
 #include "lltrans.h"
+
+namespace
+{
+    LLUUID find_child_folder(const LLUUID& parent_id, const std::function<bool(const LLViewerInventoryCategory&)>& match)
+    {
+        LLInventoryModel::cat_array_t* cats = nullptr;
+        LLInventoryModel::item_array_t* items = nullptr;
+        gInventory.getDirectDescendentsOf(parent_id, cats, items);
+        if (cats)
+        {
+            for (const LLPointer<LLViewerInventoryCategory>& cat : *cats)
+            {
+                if (cat && match(*cat))
+                {
+                    return cat->getUUID();
+                }
+            }
+        }
+        return LLUUID::null;
+    }
+
+    // Where a bought object goes: Objects, or on another OpenSim grid the one in
+    // My Suitcase. The visited grid refuses the sale for any folder outside it.
+    LLUUID purchase_folder()
+    {
+        const LLUUID objects_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_OBJECT);
+        const LLViewerInventoryCategory* objects = gInventory.getCategory(objects_id);
+        if (!objects || !JVHypergrid::isUnavailable(objects->getName()))
+        {
+            return objects_id;
+        }
+        const LLUUID suitcase_id = find_child_folder(gInventory.getRootFolderID(),
+            [](const LLViewerInventoryCategory& cat) { return cat.getName() == JVHypergrid::SUITCASE_NAME; });
+        if (suitcase_id.isNull())
+        {
+            return objects_id;
+        }
+        const LLUUID suitcase_objects_id = find_child_folder(suitcase_id,
+            [](const LLViewerInventoryCategory& cat) { return cat.getPreferredType() == LLFolderType::FT_OBJECT; });
+        return suitcase_objects_id.notNull() ? suitcase_objects_id : suitcase_id;
+    }
+}
 
 LLFloaterBuy::LLFloaterBuy(const LLSD& key)
 :   LLFloater(key),
@@ -318,8 +363,7 @@ void LLFloaterBuy::showViews(bool show)
 void LLFloaterBuy::onClickBuy()
 {
     // Put the items where we put new folders.
-    LLUUID category_id;
-    category_id = gInventory.findCategoryUUIDForType(LLFolderType::FT_OBJECT);
+    const LLUUID category_id = purchase_folder();
 
     // *NOTE: doesn't work for multiple object buy, which UI does not
     // currently support sale info is used for verification only, if

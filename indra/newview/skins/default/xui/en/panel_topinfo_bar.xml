@@ -91,7 +91,7 @@
   <icon
     follows="right|top"
     height="13"
-    image_name="Parcel_SeeAVsOff_Light"
+    image_name="Parcel_SeeAVsOff_Dark"
     left="2"
     name="see_avatars_icon"
     top="3"

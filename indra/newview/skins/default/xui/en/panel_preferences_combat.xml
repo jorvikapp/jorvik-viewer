@@ -282,7 +282,7 @@
          layout="topleft"
          left="12"
          name="kill_feed_enabled_pref"
-         tool_tip="Region-wide Combat 2.0 deaths as an on-screen feed. Wears the small #Slipstream Helper object while on."
+         tool_tip="Region-wide Combat 2.0 deaths as an on-screen feed. Wears the small #Jorvik Helper object while on."
          top_pad="8"
          width="470" />
         <slider
@@ -360,7 +360,7 @@
          layout="topleft"
          left="12"
          name="hit_marker_enabled_pref"
-         tool_tip="Flash a marker and play a sound when your combat damage lands on an avatar (Combat 2.0 regions; collision and fall damage are ignored). Wears the small #Slipstream Helper object while on."
+         tool_tip="Flash a marker and play a sound when your combat damage lands on an avatar (Combat 2.0 regions; collision and fall damage are ignored). Wears the small #Jorvik Helper object while on."
          top_pad="8"
          width="470" />
         <slider
@@ -523,7 +523,7 @@
          control_name="SLMapShareSend"
          follows="left|top"
          height="16"
-         label="Send pings (wears the #Slipstream Helper)"
+         label="Send pings (wears the #Jorvik Helper)"
          layout="topleft"
          left="12"
          name="map_share_send_pref"

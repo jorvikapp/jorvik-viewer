@@ -37,6 +37,7 @@
 #include "lldir.h"
 #include "llfile.h"
 #include "llfilesystem.h"
+#include "jvhypergrid.h"
 #include "llinventoryfunctions.h"
 #include "llinventorymodel.h"
 #include "llinventorymodelbackgroundfetch.h"
@@ -49,7 +50,7 @@
 
 using namespace SLAO;
 
-const std::string SLAOSets::ROOT_FOLDER_NAME = "#Slipstream AO";
+const std::string SLAOSets::ROOT_FOLDER_NAME = "#Jorvik AO";
 const std::string SLAOSets::COPIES_FOLDER_NAME = "Animations";
 
 namespace
@@ -133,7 +134,7 @@ namespace
         return true;
     }
 
-    LLUUID find_child_folder(const LLUUID& parent_id, const std::string& name)
+    LLUUID find_child_folder(const LLUUID& parent_id, std::string_view name)
     {
         LLInventoryModel::cat_array_t* cats = nullptr;
         LLInventoryModel::item_array_t* items = nullptr;
@@ -142,13 +143,34 @@ namespace
         {
             for (const LLPointer<LLViewerInventoryCategory>& cat : *cats)
             {
-                if (cat->getName() == name)
+                // On another grid the home grid shows it as "<name> (Unavailable)"
+                if (JVHypergrid::isFolderNamed(cat->getName(), name))
                 {
                     return cat->getUUID();
                 }
             }
         }
         return LLUUID::null;
+    }
+
+    // False while the contents of an AO root, one of its sets or one of their
+    // state folders have not been read: such a folder only looks empty.
+    bool ao_folders_read(const LLUUID& folder_id, S32 depth = 0)
+    {
+        if (folder_id.isNull())
+        {
+            return true;
+        }
+        const LLViewerInventoryCategory* folder = gInventory.getCategory(folder_id);
+        if (!folder || folder->getVersion() == LLViewerInventoryCategory::VERSION_UNKNOWN)
+        {
+            return false;
+        }
+        LLInventoryModel::cat_array_t* cats = nullptr;
+        LLInventoryModel::item_array_t* items = nullptr;
+        gInventory.getDirectDescendentsOf(folder_id, cats, items);
+        return depth >= 2 || !cats || std::all_of(cats->begin(), cats->end(),
+            [depth](const LLPointer<LLViewerInventoryCategory>& cat) { return ao_folders_read(cat->getUUID(), depth + 1); });
     }
 }
 
@@ -377,7 +399,31 @@ LLUUID SLAOSets::findRootFolder() const
     {
         return LLUUID::null;
     }
-    return find_child_folder(gInventory.getRootFolderID(), ROOT_FOLDER_NAME);
+    const LLUUID root = find_child_folder(gInventory.getRootFolderID(), ROOT_FOLDER_NAME);
+    return root.notNull() ? root : find_child_folder(gInventory.getRootFolderID(), JVLegacyNames::AO_FOLDER);
+}
+
+// Gives the folder made before the rename to Jorvik its new name. Only on the
+// home grid: away from home the names in the model are not the stored ones.
+void SLAOSets::renameLegacyRoot()
+{
+    if (mLegacyRootChecked)
+    {
+        return;
+    }
+    const LLViewerInventoryCategory* objects = gInventory.getCategory(gInventory.findCategoryUUIDForType(LLFolderType::FT_OBJECT));
+    if (!objects || JVHypergrid::isUnavailable(objects->getName()))
+    {
+        return;
+    }
+    mLegacyRootChecked = true;
+    const LLUUID root_id = findRootFolder();
+    const LLViewerInventoryCategory* root = gInventory.getCategory(root_id);
+    if (root && root->getName() == JVLegacyNames::AO_FOLDER)
+    {
+        LL_INFOS("AO") << "Renaming " << root->getName() << " to " << ROOT_FOLDER_NAME << LL_ENDL;
+        rename_category(&gInventory, root_id, ROOT_FOLDER_NAME);
+    }
 }
 
 LLUUID SLAOSets::findOtherViewerRoot() const
@@ -639,7 +685,8 @@ void SLAOSets::rescan()
     }
     // Links point anywhere in inventory; their targets are only known once
     // the whole inventory is fetched.
-    const bool complete = LLInventoryModelBackgroundFetch::instance().isEverythingFetched();
+    const bool complete = LLInventoryModelBackgroundFetch::instance().isEverythingFetched()
+        && ao_folders_read(own_root) && ao_folders_read(other_root);
 
     if (!complete)
     {
@@ -681,6 +728,11 @@ void SLAOSets::rescan()
     }
 
     mSets.swap(sets);
+
+    if (complete)
+    {
+        renameLegacyRoot();
+    }
 
     if (complete && !mScanned)
     {

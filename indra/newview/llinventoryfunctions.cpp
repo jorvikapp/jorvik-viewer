@@ -1221,7 +1221,7 @@ private:
                 catch (const std::bad_alloc&)
                 {
                     job.unknown = job.paused = true;
-                    alert("Moving an item during the folder copy may not have finished (Slipstream ran short of memory). It is not repeated. Look at the destination folder.");
+                    alert("Moving an item during the folder copy may not have finished (Jorvik ran short of memory). It is not repeated. Look at the destination folder.");
                     return progress();
                 }
             }
@@ -1302,7 +1302,7 @@ private:
     {
         alert(code == LLAdmission::Code::TooLarge
             ? "This folder copy is too large to do in one step, so it was not started. Nothing was changed. Copy fewer folders at a time."
-            : "This folder copy was not started because Slipstream is still busy with other inventory changes or the inventory service is not available. Nothing was changed. Please try again in a moment.");
+            : "This folder copy was not started because Jorvik is still busy with other inventory changes or the inventory service is not available. Nothing was changed. Please try again in a moment.");
         return LLAdmission::refused(code);
     }
     static void prompt(U64 token) noexcept

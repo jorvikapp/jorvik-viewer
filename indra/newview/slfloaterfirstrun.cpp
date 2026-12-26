@@ -41,7 +41,7 @@
 
 namespace
 {
-const char* const HELP_URL = "https://slipstreamviewer.org/wiki/";
+const char* const HELP_URL = "https://github.com/jorvikapp/jorvik-viewer#readme";
 
 bool loggedIn()
 {

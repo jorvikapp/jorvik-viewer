@@ -578,7 +578,7 @@ bool installFileAtomic(const fs::path& src, const fs::path& targetDir, const std
         fs::remove(tmpPath, ec);
 #if LL_WINDOWS
         outErr = "Failed to install " + destName + " into " + targetDir.string()
-               + " (a currently loaded DLL may be locked; close other Slipstream instances and try again).";
+               + " (a currently loaded DLL may be locked; close other Jorvik instances and try again).";
 #else
         outErr = "Failed to replace " + destPath.string();
 #endif
@@ -642,7 +642,7 @@ LLDlssInstaller::PrereqReport LLDlssInstaller::checkPrerequisites() const
     if (fileExists("/.flatpak-info") || std::getenv("FLATPAK_ID") != nullptr)
     {
         report.status = PrereqStatus::FlatpakSandbox;
-        report.missingSummary = "Slipstream is running inside a Flatpak sandbox without a C++ compiler. "
+        report.missingSummary = "Jorvik is running inside a Flatpak sandbox without a C++ compiler. "
                                 "Build the DLSS add-on from a host terminal instead.";
         report.installCommand = "git clone --depth 1 --branch " + std::string(lldlss::kPinnedSdkTag)
                               + " https://github.com/NVIDIA/DLSS && ./contrib/ngxshim/build.sh --flatpak ./DLSS";
@@ -936,7 +936,7 @@ void LLDlssInstaller::runInstallCoro()
     if (isCancelled()) { cancelOut(); return; }
 
     // 5. Compile the MIT shim off the main thread so the UI never blocks.
-    setState(Phase::Compiling, 0.76f, "Compiling Slipstream DLSS add-on locally...");
+    setState(Phase::Compiling, 0.76f, "Compiling Jorvik DLSS add-on locally...");
 
     const fs::path buildLogPath = workGuard.dir / "build.log";
     const fs::path shimDir(prereq.shimSourceDir);
@@ -1239,7 +1239,7 @@ void LLDlssInstaller::runInstallCoro()
                               << ") into " << targetDir.string() << LL_ENDL;
     setState(Phase::Done,
              1.0f,
-             "DLSS add-on installed (SDK " + sdkVersion + "). Restart Slipstream to enable DLSS.",
+             "DLSS add-on installed (SDK " + sdkVersion + "). Restart Jorvik to enable DLSS.",
              targetDir.string(),
              sdkVersion);
 }

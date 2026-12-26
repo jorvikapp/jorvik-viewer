@@ -343,7 +343,7 @@ struct SLAOSets
     void ensureCopiesFolder(const LLUUID&,std::function<void(const LLUUID&)>);
     void cleanupSingleton();
 };
-const std::string SLAOSets::ROOT_FOLDER_NAME="#Slipstream AO",SLAOSets::COPIES_FOLDER_NAME="Animations";
+const std::string SLAOSets::ROOT_FOLDER_NAME="#Jorvik AO",SLAOSets::COPIES_FOLDER_NAME="Animations";
 @RENAME@
 @RLVROOT@
 @RLVCREATE@

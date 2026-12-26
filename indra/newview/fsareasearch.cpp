@@ -26,7 +26,6 @@
  */
 
 #include "llviewerprecompiledheaders.h"
-#include <new>
 
 #include "fsareasearch.h"
 
@@ -40,6 +39,7 @@
 #include "llviewerobjectlist.h"
 #include "llviewercontrol.h"
 #include "llviewerparcelmgr.h"
+#include "llparcel.h" // INVALID_PARCEL_ID, PARCEL_GRID_STEP_METERS
 #include <boost/algorithm/string/find.hpp> //for boost::ifind_first
 #include <unordered_set>
 #include "llviewerregion.h"
@@ -49,17 +49,10 @@
 #include "llsaleinfo.h"
 #include "llcheckboxctrl.h"
 #include "llviewermenu.h"       // handle_object_touch(), handle_buy()
-#include "llradiogroup.h"
-#include "llbutton.h"
-#include "lluictrlfactory.h"
-#include "llmenugl.h"
-#include "slparcelownerbar.h"
-#include "slparcelsummary.h"
-#include "slregionparcels.h"
-#include "llparcel.h"
+#include "lltabcontainer.h"
 #include "llspinctrl.h"
 #include "lltoolgrab.h"
-#include "slscriptinfo.h"   // #425: Script Info through the #Slipstream Helper bridge
+#include "slscriptinfo.h"   // #425: Script Info through the #Jorvik Helper bridge
 #include "llcombobox.h"
 #include "llnotificationsutil.h"
 // #426: FS writes to its asset blacklist here; we use our derender list (llderenderlist.h),
@@ -90,16 +83,6 @@ constexpr F32 MIN_REFRESH_INTERVAL = 0.25f;
 // how far the avatar needs to move to trigger a distance update
 constexpr F32 MIN_DISTANCE_MOVED = 1.0f;
 
-// typed search text applies after this pause, not on every keystroke
-constexpr F32 SEARCH_TYPING_DELAY = 0.3f;
-
-// the parcel summary: how often it is recomputed at most, and how soon after objects
-// appear on or vanish from the parcel the server is asked for its count again
-constexpr F32 SUMMARY_INTERVAL = 0.5f;
-constexpr F32 PARCEL_INFO_INTERVAL = 5.0f;
-// lookups retried, PARCEL_INFO_INTERVAL apart, while a parcel's numbers are still unknown
-constexpr S32 MAX_PARCEL_INFO_RETRIES = 5;
-
 // timeout to resend object properties request again
 constexpr F32 REQUEST_TIMEOUT = 30.0f;
 
@@ -109,41 +92,6 @@ constexpr F32 REQUEST_TIMEOUT = 30.0f;
 constexpr F32 COST_RETRY_INTERVAL = 5.0f;
 constexpr U8 MAX_COST_RETRIES = 5;
 constexpr size_t MAX_PENDING_COSTS = 8192;
-
-// The window state setting and its scope keys (#1321).
-namespace
-{
-    constexpr const char* STATE_SETTING = "SlipstreamAreaSearchState";
-
-    const char* scope_key(FSAreaSearch::EScope scope)
-    {
-        switch (scope)
-        {
-        case FSAreaSearch::EScope::Region: return "region";
-        case FSAreaSearch::EScope::Nearby: return "nearby";
-        case FSAreaSearch::EScope::Pinned: return "pinned";
-        case FSAreaSearch::EScope::Parcel:
-        default:                           return "parcel";
-        }
-    }
-
-    FSAreaSearch::EScope scope_from_key(const std::string& key)
-    {
-        if (key == "region")
-        {
-            return FSAreaSearch::EScope::Region;
-        }
-        if (key == "nearby")
-        {
-            return FSAreaSearch::EScope::Nearby;
-        }
-        if (key == "pinned")
-        {
-            return FSAreaSearch::EScope::Pinned;
-        }
-        return FSAreaSearch::EScope::Parcel;
-    }
-}
 
 static std::string RLVa_hideNameIfRestricted(std::string_view name)
 {
@@ -213,14 +161,16 @@ FSAreaSearch::FSAreaSearch(const LLSD& key) :
     //gAgent.setFSAreaSearchActive(true);
     gAgent.changeInterestListMode(IL_MODE_360);
     mFactoryMap["area_search_list_panel"] = LLCallbackMap(createPanelList, this);
+    mFactoryMap["area_search_find_panel"] = LLCallbackMap(createPanelFind, this);
+    mFactoryMap["area_search_filter_panel"] = LLCallbackMap(createPanelFilter, this);
+    mFactoryMap["area_search_advanced_panel"] = LLCallbackMap(createPanelAdvanced, this);
+    mFactoryMap["area_search_options_panel"] = LLCallbackMap(createPanelOptions, this);
 
     // Register an idle update callback
     gIdleCallbacks.addFunction(idle, this);
 
     mParcelChangedObserver = std::make_unique<FSParcelChangeObserver>(this);
     LLViewerParcelMgr::getInstance()->addObserver(mParcelChangedObserver.get());
-
-    mRegionParcels = std::make_unique<SLRegionParcelTracker>([this]() { updateParcelSummary(); });
 }
 
 FSAreaSearch::~FSAreaSearch()
@@ -263,71 +213,15 @@ FSAreaSearch::~FSAreaSearch()
 
 bool FSAreaSearch::postBuild()
 {
-    mScopeRadio = getChild<LLRadioGroup>("scope_radio");
-    mScopeRadio->setCommitCallback(boost::bind(&FSAreaSearch::onScopeCommit, this));
-    mNearbyRadiusSpin = getChild<LLSpinCtrl>("nearby_radius");
-    mNearbyRadiusSpin->setCommitCallback(boost::bind(&FSAreaSearch::onRadiusCommit, this));
+    mTab = getChild<LLTabContainer>("area_searchtab");
 
-    mSearchEditor = getChild<LLLineEditor>("search_text");
-    mSearchEditor->setKeystrokeCallback([this](LLLineEditor*, void*) { onSearchKeystroke(); }, nullptr);
-    mSearchEditor->setCommitCallback(boost::bind(&FSAreaSearch::applySearch, this));
-    mSearchFieldCombo = getChild<LLComboBox>("search_field");
-    mSearchFieldCombo->setCommitCallback(boost::bind(&FSAreaSearch::applySearch, this));
-    mSearchRegexCheck = getChild<LLCheckBoxCtrl>("search_regex");
-    mSearchRegexCheck->setCommitCallback(boost::bind(&FSAreaSearch::applySearch, this));
-    // The per-field boxes, in SLAreaSearchField order after All (#1404).
-    static constexpr const char* field_names[] = { "name", "description", "owner", "group", "creator", "last_owner" };
-    for (size_t i = 0; i < mFieldEditors.size(); ++i)
+    if (!gSavedSettings.getBOOL("FSAreaSearchAdvanced"))
     {
-        mFieldEditors[i] = getChild<LLLineEditor>(std::string("field_") + field_names[i]);
-        mFieldEditors[i]->setKeystrokeCallback([this](LLLineEditor*, void*) { onSearchKeystroke(); }, nullptr);
-        mFieldEditors[i]->setCommitCallback(boost::bind(&FSAreaSearch::applySearch, this));
+        if (LLPanel* advanced_tab = mTab->getPanelByName("area_search_advanced_panel"))
+        {
+            mTab->removeTabPanel(advanced_tab);
+        }
     }
-    mMoreFieldsPanel = getChild<LLPanel>("more_fields_panel");
-    mMoreFieldsButton = getChild<LLButton>("more_fields_btn");
-    mMoreFieldsButton->setClickedCallback([this](LLUICtrl*, const LLSD&) { showMoreFields(!mMoreFieldsShown); saveState(); });
-
-    for (size_t i = 0; i < mTriStateCombos.size(); ++i)
-    {
-        const SLAreaSearchProperty property = (SLAreaSearchProperty)i;
-        LLComboBox* combo = getChild<LLComboBox>(std::string("tri_") + sl_area_search_property_key(property));
-        combo->setCommitCallback(boost::bind(&FSAreaSearch::onTriStateCommit, this, property, combo));
-        mTriStateCombos[i] = combo;
-    }
-
-    mPriceMinSpin = getChild<LLSpinCtrl>("price_min");
-    mPriceMinSpin->setCommitCallback(boost::bind(&FSAreaSearch::onMoreFiltersCommit, this));
-    mPriceMaxSpin = getChild<LLSpinCtrl>("price_max");
-    mPriceMaxSpin->setCommitCallback(boost::bind(&FSAreaSearch::onMoreFiltersCommit, this));
-    mClickActionCombo = getChild<LLComboBox>("click_action");
-    mClickActionCombo->setCommitCallback(boost::bind(&FSAreaSearch::onMoreFiltersCommit, this));
-
-    mFiltersPanel = getChild<LLPanel>("filters_panel");
-    mMoreFiltersPanel = getChild<LLPanel>("more_filters_panel");
-    mFiltersPanelCollapsedHeight = mFiltersPanel->getRect().getHeight() - mMoreFiltersPanel->getRect().getHeight();
-    mMoreFiltersButton = getChild<LLButton>("more_filters_btn");
-    mMoreFiltersButton->setClickedCallback([this](LLUICtrl*, const LLSD&) { showMoreFilters(!mMoreFiltersShown); saveState(); });
-
-    mParcelNameText = getChild<LLTextBox>("parcel_name");
-    mParcelUsedText = getChild<LLTextBox>("parcel_used");
-    mParcelPoolText = getChild<LLTextBox>("parcel_pool");
-    mOwnerBar = getChild<SLParcelOwnerBar>("owner_bar");
-    mOwnerBar->setCommitCallback([this](LLUICtrl*, const LLSD&) { setOwnerFilter(mOwnerBar->getPickedOwner()); });
-    mOwnerChipPanel = getChild<LLView>("owner_chip_panel");
-    mOwnerChipText = getChild<LLTextBox>("owner_chip_text");
-    getChild<LLButton>("owner_chip_clear")->setClickedCallback([this](LLUICtrl*, const LLSD&) { setOwnerFilter(LLUUID::null); });
-
-    // The one-window layout (#1321) is wider than the old tabbed one, so a size saved from that
-    // would open it squeezed to the minimum. Keep its size under a name of its own (the saved
-    // position stays); LLFloater applies the saved rect after postBuild().
-    if (!mRectControl.empty())
-    {
-        mRectControl = LLFloaterReg::declareRectControl("area_search_v2");
-    }
-
-    loadState();
-    applyDefaultSort();
-    updateParcelSummary(true);
 
     mRlvBehaviorCallbackConnection = gRlvHandler.setBehaviourCallback(boost::bind(&FSAreaSearch::updateRlvRestrictions, this, _1));
 
@@ -336,9 +230,7 @@ bool FSAreaSearch::postBuild()
 
 void FSAreaSearch::onOpen(const LLSD& key)
 {
-    // Listing starts as soon as the window opens; there is no Search button.
-    refreshList(false);
-    requestParcelInfo();
+    mTab->selectTab(1);
 }
 
 void FSAreaSearch::draw()
@@ -374,36 +266,6 @@ void FSAreaSearch::addBeacons()
 void FSAreaSearch::idle(void* user_data)
 {
     FSAreaSearch* self = (FSAreaSearch*)user_data;
-    if (self->mSearchPending && self->mSearchTypingTimer.getElapsedTimeF32() > SEARCH_TYPING_DELAY)
-    {
-        self->applySearch();
-    }
-    if (self->mRadiusPending && self->mRadiusTimer.getElapsedTimeF32() > SEARCH_TYPING_DELAY)
-    {
-        self->applyRadius();
-    }
-    if (self->mActive && self->mScope == EScope::Parcel)
-    {
-        // Walked onto another parcel, or the server pushed the agent's parcel late.
-        const LLParcel* parcel = LLViewerParcelMgr::instance().getAgentParcel();
-        const LLViewerRegion* region = gAgent.getRegion();
-        if (parcel && region && parcel->getLocalID() != INVALID_PARCEL_ID
-            && (parcel->getLocalID() != self->mParcelInfoLocalId || region->getRegionID() != self->mParcelInfoRegionId))
-        {
-            self->requestParcelInfo();
-        }
-    }
-    if (self->mActive && (self->mScope == EScope::Parcel || self->mScope == EScope::Pinned) && !self->mParcelInfo.isMap()
-        && self->mParcelInfoRetries < MAX_PARCEL_INFO_RETRIES && self->mParcelInfoTimer.getElapsedTimeF32() > PARCEL_INFO_INTERVAL)
-    {
-        // The lookup failed or timed out and nothing else has asked again.
-        ++self->mParcelInfoRetries;
-        self->requestParcelInfo();
-    }
-    if (self->mActive && self->mScope == EScope::Region)
-    {
-        self->mRegionParcels->update();
-    }
     self->findObjects();
     self->processRequestQueue();
 }
@@ -416,17 +278,43 @@ void* FSAreaSearch::createPanelList(void* data)
     return self->mPanelList;
 }
 
+// static
+void* FSAreaSearch::createPanelFind(void* data)
+{
+    FSAreaSearch* self = (FSAreaSearch*)data;
+    self->mPanelFind = new FSPanelAreaSearchFind(self);
+    return self->mPanelFind;
+}
+
+// static
+void* FSAreaSearch::createPanelFilter(void* data)
+{
+    FSAreaSearch* self = (FSAreaSearch*)data;
+    self->mPanelFilter = new FSPanelAreaSearchFilter(self);
+    return self->mPanelFilter;
+}
+
+// static
+void* FSAreaSearch::createPanelAdvanced(void* data)
+{
+    FSAreaSearch* self = (FSAreaSearch*)data;
+    self->mPanelAdvanced = new FSPanelAreaSearchAdvanced();
+    return self->mPanelAdvanced;
+}
+
+// static
+void* FSAreaSearch::createPanelOptions(void* data)
+{
+    FSAreaSearch* self = (FSAreaSearch*)data;
+    self->mPanelOptions = new FSPanelAreaSearchOptions(self);
+    return self->mPanelOptions;
+}
+
 void FSAreaSearch::updateRlvRestrictions(ERlvBehaviour behavior)
 {
     if (behavior == RLV_BHVR_SHOWNAMES)
     {
         refreshList(false);
-        updateOwnerChip();
-        updateParcelSummary(true);
-    }
-    else if (behavior == RLV_BHVR_SHOWLOC)
-    {
-        updateParcelSummary(true); // parcel and region names
     }
 }
 
@@ -437,7 +325,11 @@ void FSAreaSearch::checkRegion()
         // Check if we changed region, and if we did, clear the object details cache.
         if (LLViewerRegion* region = gAgent.getRegion(); region && (region != mLastRegion))
         {
-            if (mScope == EScope::Nearby)
+            if (region->getRegionID() != mPinnedRegionId)
+            {
+                unpinParcel();
+            }
+            if (!mExcludeNeighborRegions)
             {
                 std::vector<LLViewerRegion*> uniqueRegions;
                 region->getNeighboringRegions(uniqueRegions);
@@ -450,16 +342,6 @@ void FSAreaSearch::checkRegion()
                 // else teleported into a new region
             }
             mLastRegion = region;
-            if (mScope == EScope::Pinned)
-            {
-                // The pinned parcel is in the region left behind.
-                mScope = EScope::Parcel;
-                mUnpinnedScope = EScope::Parcel;
-                unpinParcel();
-                mScopeRadio->setValue(scope_key(mScope));
-                applyDefaultSort();
-                saveState();
-            }
             mRequested = 0;
             mObjectDetails.clear();
             mRegionRequests.clear();
@@ -573,7 +455,6 @@ void FSAreaSearch::findObjects()
 
     mPanelList->updateScrollList();
     retryPendingCosts();
-    updateParcelSummary();
 
     S32 request_count = 0;
     // requests for non-existent objects will never arrive, check and update the queue.
@@ -632,25 +513,48 @@ bool FSAreaSearch::isSearchableObject(LLViewerObject* objectp, LLViewerRegion* o
     }
 
     //-----------------------------------------------------------------------
-    // What is fetched at all. Everything else (physical, temporary, ...) is a
-    // filter in matchObject(), so changing it re-lists from the cache.
+    // Excludes
     //-----------------------------------------------------------------------
 
-    if (mFilters.get(SLAreaSearchProperty::ChildPrim) == SLTriState::Hide
-        && !(objectp->isRoot() || (objectp->isAttachment() && objectp->isRootEdit())))
+    if (mExcludeChildPrims && !(objectp->isRoot() || (objectp->isAttachment() && objectp->isRootEdit())))
     {
         return false;
     }
 
-    // Neighbouring regions only count for Nearby.
-    if (mScope != EScope::Nearby && objectp->getRegion() != our_region)
+    if (mExcludeNeighborRegions && !(objectp->getRegion() == our_region))
     {
         return false;
     }
 
-    if (mFilters.get(SLAreaSearchProperty::Attachment) == SLTriState::Hide && objectp->isAttachment())
+    if (mExcludeAttachment && objectp->isAttachment())
     {
         return false;
+    }
+
+    if (mExcludePhysics && objectp->flagUsePhysics())
+    {
+        return false;
+    }
+
+    if (mExcludeTemporary && objectp->flagTemporaryOnRez())
+    {
+        return false;
+    }
+
+    if (mExcludeReflectionProbe && objectp->mIsReflectionProbe)
+    {
+        return false;
+    }
+
+    if (mPinnedRegionId.notNull())
+    {
+        // A linkset stands where its root does, which is how the server counts it on a parcel.
+        const LLViewerObject* root = objectp->getRootEdit() ? objectp->getRootEdit() : objectp;
+        const LLVector3 pos = root->getPositionRegion();
+        if (objectp->getRegion()->getRegionID() != mPinnedRegionId || !mPinnedCells.contains(pos.mV[VX], pos.mV[VY]))
+        {
+            return false;
+        }
     }
 
     return true;
@@ -907,14 +811,122 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
         return;
     }
 
-    if (!isInScope(objectp) || (mOwnerFilter.notNull() && details.ownership_id != mOwnerFilter)
-        || !mFilters.passes(buildFacts(details, objectp)))
+    //-----------------------------------------------------------------------
+    // Filters
+    //-----------------------------------------------------------------------
+
+    if (mFilterForSale && !(details.sale_info.isForSale() && (details.sale_info.getSalePrice() >= mFilterForSaleMin && details.sale_info.getSalePrice() <= mFilterForSaleMax)))
+    {
+        return;
+    }
+
+    if (mFilterDistance)
+    {
+        S32 distance = (S32)calculateObjectDistance(mPanelList->getAgentLastPosition(), objectp);// used mAgentLastPosition instead of gAgent->getPositionGlobal for performace
+        if (distance < mFilterDistanceMin || distance > mFilterDistanceMax)
+        {
+            return;
+        }
+    }
+
+    if (mFilterClickAction)
+    {
+        switch(mFilterClickActionType)
+        {
+        case 0: // "(blank)", should not end up here, but just in case
+            break;
+        case 1: // "any" mouse click action
+            if (!(objectp->flagHandleTouch() || objectp->getClickAction() != 0))
+            {
+                return;
+            }
+            break;
+        case 2: // "touch" is a seperate mouse click action flag
+            if (!objectp->flagHandleTouch())
+            {
+                return;
+            }
+            break;
+        default: // all other mouse click action types
+            if ((mFilterClickActionType - 2) != objectp->getClickAction())
+            {
+                return;
+            }
+            break;
+        }
+    }
+
+    if (mFilterPhysical && !objectp->flagUsePhysics())
+    {
+        return;
+    }
+
+    if (mFilterTemporary && !objectp->flagTemporaryOnRez())
+    {
+        return;
+    }
+
+    if (mFilterLocked && (details.owner_mask & PERM_MOVE))
+    {
+        return;
+    }
+
+    if (mFilterPhantom && !objectp->flagPhantom())
+    {
+        return;
+    }
+
+    if (mFilterAttachment && !objectp->isAttachment())
+    {
+        return;
+    }
+
+    if (mFilterMoaP)
+    {
+        bool moap = false;
+        U8 texture_count = objectp->getNumTEs();
+        for (U8 i = 0; i < texture_count; i++)
+        {
+            if (objectp->getTE(i)->hasMedia())
+            {
+                moap = true;
+                break;
+            }
+        }
+
+        if (!moap)
+        {
+            return;
+        }
+    }
+
+    if (mFilterAgentParcelOnly && !LLViewerParcelMgr::instance().inAgentParcel(objectp->getPositionGlobal()))
+    {
+        return;
+    }
+
+    if (mFilterPermCopy && !(details.owner_mask & PERM_COPY))
+    {
+        return;
+    }
+
+    if (mFilterPermModify && !(details.owner_mask & PERM_MODIFY))
+    {
+        return;
+    }
+
+    if (mFilterPermTransfer && !(details.owner_mask & PERM_TRANSFER))
+    {
+        return;
+    }
+
+    if (mFilterReflectionProbe && !objectp->mIsReflectionProbe)
     {
         return;
     }
 
     //-----------------------------------------------------------------------
-    // Search text
+    // Find text
     //-----------------------------------------------------------------------
 
     LLUUID object_id = details.id;
@@ -922,6 +934,8 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
     std::string owner_name;
     std::string last_owner_name;
     std::string group_name;
+    std::string object_name = details.name;
+    std::string object_description = details.description;
 
     details.name_requested = false;
     getNameFromUUID(details.ownership_id, owner_name, details.group_owned, details.name_requested);
@@ -936,13 +950,82 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
     }
     last_owner_name = RLVa_hideNameIfRestricted(last_owner_name);
 
-    if (!mSearch.matches({ details.name, details.description, owner_name, group_name, creator_name, last_owner_name }))
+    if (mRegexSearch)
     {
-        return;
+        try
+        {
+            if (!mSearchName.empty() && !boost::regex_match(object_name, mRegexSearchName))
+            {
+                return;
+            }
+            if (!mSearchDescription.empty() && !boost::regex_match(object_description, mRegexSearchDescription))
+            {
+                return;
+            }
+            if (!mSearchOwner.empty() && !boost::regex_match(owner_name, mRegexSearchOwner))
+            {
+                return;
+            }
+            if (!mSearchGroup.empty() && !boost::regex_match(group_name, mRegexSearchGroup))
+            {
+                return;
+            }
+            if (!mSearchCreator.empty() && !boost::regex_match(creator_name, mRegexSearchCreator))
+            {
+                return;
+            }
+            if (!mSearchLastOwner.empty() && !boost::regex_match(last_owner_name, mRegexSearchLastOwner))
+            {
+                return;
+            }
+        }
+
+        // Should not end up here due to error checking in Find class. However, some complex regexes may
+        // cause excessive resources and boost will throw an execption.
+        // Due to the possiablitey of hitting this block a 1000 times per second, only logonce it.
+        catch(boost::regex_error& e)
+        {
+            LL_WARNS_ONCE("FSAreaSearch") << "boost::regex_error error in regex: "<< e.what() << LL_ENDL;
+        }
+        catch(const std::exception& e)
+        {
+            LL_WARNS_ONCE("FSAreaSearch") << "std::exception error in regex: "<< e.what() << LL_ENDL;
+        }
+        catch (...)
+        {
+            LL_WARNS_ONCE("FSAreaSearch") << "Unknown error in regex" << LL_ENDL;
+        }
+    }
+    else
+    {
+        if (!mSearchName.empty() && boost::ifind_first(object_name, mSearchName).empty())
+        {
+            return;
+        }
+        if (!mSearchDescription.empty() && boost::ifind_first(object_description, mSearchDescription).empty())
+        {
+            return;
+        }
+        if (!mSearchOwner.empty() && boost::ifind_first(owner_name, mSearchOwner).empty())
+        {
+            return;
+        }
+        if (!mSearchGroup.empty() && boost::ifind_first(group_name, mSearchGroup).empty())
+        {
+            return;
+        }
+        if (!mSearchCreator.empty() && boost::ifind_first(creator_name, mSearchCreator).empty())
+        {
+            return;
+        }
+        if (!mSearchLastOwner.empty() && boost::ifind_first(last_owner_name, mSearchLastOwner).empty())
+        {
+            return;
+        }
     }
 
     //-----------------------------------------------------------------------
-    // Object passed all above tests, add it to the list.
+    // Object passed all above tests, add it to the List tab.
     //-----------------------------------------------------------------------
 
     details.listed = true;
@@ -982,7 +1065,7 @@ void FSAreaSearch::matchObject(FSObjectProperties& details, LLViewerObject* obje
     cell_params.column = "land_impact";
     if (F32 cost = objectp->getLinksetCost(); cost > F_ALMOST_ZERO)
     {
-        cell_params.value = sl_land_impact(cost);
+        cell_params.value = cost;
     }
     else
     {
@@ -1045,17 +1128,11 @@ void FSAreaSearch::updateObjectCosts(const LLUUID& object_id, F32 object_cost, F
         return;
     }
 
-    // Called for every GetObjectCost reply; only listed objects have a row to update, but any
-    // cached object in scope counts in the summary.
+    // Called for every GetObjectCost reply; only listed objects have a row to update.
     if (auto it = mObjectDetails.find(object_id); it == mObjectDetails.end() || !it->second.listed)
     {
-        if (mObjectDetails.count(object_id))
-        {
-            updateParcelSummary();
-        }
         return;
     }
-    updateParcelSummary();
     mPendingCosts.erase(object_id);
 
     if (LLScrollListCtrl* result_list = mPanelList->getResultList(); result_list)
@@ -1066,7 +1143,7 @@ void FSAreaSearch::updateObjectCosts(const LLUUID& object_id, F32 object_cost, F
             {
                 if (LLScrollListCell* linkset_cost_cell = list_row->getColumn(list_column->mIndex); linkset_cost_cell)
                 {
-                    linkset_cost_cell->setValue(LLSD(sl_land_impact(link_cost)));
+                    linkset_cost_cell->setValue(LLSD(link_cost));
                     result_list->setNeedsSort(); // re-sort if needed.
                 }
             }
@@ -1192,8 +1269,6 @@ void FSAreaSearch::callbackLoadFullName(const LLUUID& id, const std::string& ful
     }
 
     mPanelList->updateName(id, full_name);
-    updateParcelSummary();
-    updateOwnerChip();
 }
 
 void FSAreaSearch::updateCounterText()
@@ -1201,352 +1276,166 @@ void FSAreaSearch::updateCounterText()
     LLStringUtil::format_map_t args;
     args["[LISTED]"] = llformat("%d", mPanelList->getResultList()->getItemCount());
     args["[PENDING]"] = llformat("%d", mRequested);
+    args["[TOTAL]"] = llformat("%d", mSearchableObjects);
     mPanelList->setCounterText(args);
 }
 
-//---------------------------------------------------------------------------
-// Filter panel (#1321): where to look, the search box, one Any / Only / Hide
-// control per property. Every change re-lists from the cache and is saved.
-//---------------------------------------------------------------------------
-
-void FSAreaSearch::loadState()
+void FSAreaSearch::onCommitLine()
 {
-    LLSD state = gSavedSettings.getLLSD(STATE_SETTING);
-    if (!state.isMap() || state.size() == 0)
+    mSearchName = mPanelFind->mNameLineEditor->getText();
+    mSearchDescription = mPanelFind->mDescriptionLineEditor->getText();
+    mSearchOwner = mPanelFind->mOwnerLineEditor->getText();
+    mSearchGroup = mPanelFind->mGroupLineEditor->getText();
+    mSearchCreator = mPanelFind->mCreatorLineEditor->getText();
+    mSearchLastOwner = mPanelFind->mLastOwnerLineEditor->getText();
+
+    if (mRegexSearch)
     {
-        try
+        if (!mSearchName.empty())
         {
-            LLSD legacy;
-            static constexpr const char* names[] = {
-                "OnlyTemporary", "ExcludeTemporary", "OnlyAttachments", "ExcludeAttachments",
-                "OnlyPhysical", "ExcludePhysical", "OnlyPhantom", "OnlyLocked", "OnlyMOAP",
-                "FilterForSale", "OnlyCopiable", "OnlyModifiable", "OnlyTransferable",
-                "OnlyReflectionProbes", "ExcludeReflectionProbes", "ExcludeChildPrims",
-                "MinimumPrice", "MaximumPrice", "ClickAction", "OnlyCurrentParcel",
-                "FilterDistance", "MaximumDistance"
-            };
-            for (const char* name : names)
+            if (regexTest(mSearchName))
             {
-                // User settings preserve unknown old controls; do not recreate their
-                // obsolete debug settings or infer a legacy profile on fresh installs.
-                if (const auto control = gSavedSettings.getControl(std::string("FSAreaSearch_") + name))
-                {
-                    legacy[name] = control->getValue();
-                }
+                mRegexSearchName = mSearchName.c_str();
             }
-            state = sl_area_search_migrate_legacy(legacy);
-            if (state.isMap()) gSavedSettings.setLLSD(STATE_SETTING, state);
-        }
-        catch (const std::bad_alloc&)
-        {
-            state = LLSD();
-            LL_WARNS("FSAreaSearch") << "Legacy filter migration deferred: allocation refused" << LL_ENDL;
-        }
-    }
-
-    mScope = scope_from_key(state["scope"].asString());
-    if (mScope == EScope::Pinned)
-    {
-        mScope = EScope::Parcel; // a pin is not remembered across sessions
-    }
-    mUnpinnedScope = mScope;
-    mNearbyRadius = state.has("radius") ? llclamp(state["radius"].asInteger(), 1, 4096) : 64;
-    mFilters = SLAreaSearchFilters::fromLLSD(state["filters"]);
-    mMoreFiltersShown = state["more_open"].asBoolean();
-    mMoreFieldsShown = state["fields_open"].asBoolean();
-    mDoubleClick.touch = state["dbl_touch"].asBoolean();
-    mDoubleClick.buy = state["dbl_buy"].asBoolean();
-    mDoubleClick.sit = state["dbl_sit"].asBoolean();
-
-    mScopeRadio->setValue(scope_key(mScope));
-    mNearbyRadiusSpin->set((F32)mNearbyRadius);
-    mNearbyRadiusSpin->setEnabled(mScope == EScope::Nearby);
-    const S32 field = state["field"].asInteger();
-    mSearchFieldCombo->setCurrentByIndex(field >= 0 && field <= (S32)SLAreaSearchField::LastOwner ? field : 0);
-    mSearchRegexCheck->set(state["regex"].asBoolean());
-    for (size_t i = 0; i < mTriStateCombos.size(); ++i)
-    {
-        mTriStateCombos[i]->setValue((S32)mFilters.states[i]);
-    }
-    mPriceMinSpin->set((F32)mFilters.price_min);
-    mPriceMaxSpin->set((F32)mFilters.price_max);
-    mClickActionCombo->setCurrentByIndex(mFilters.click_action_filter);
-    showMoreFilters(mMoreFiltersShown);
-    showMoreFields(mMoreFieldsShown);
-}
-
-void FSAreaSearch::saveState() const
-{
-    LLSD state;
-    state["scope"] = scope_key(mScope == EScope::Pinned ? mUnpinnedScope : mScope);
-    state["radius"] = mNearbyRadius;
-    state["field"] = mSearchFieldCombo ? mSearchFieldCombo->getCurrentIndex() : 0;
-    state["regex"] = mSearchRegexCheck && mSearchRegexCheck->get();
-    state["more_open"] = mMoreFiltersShown;
-    state["fields_open"] = mMoreFieldsShown;
-    state["filters"] = mFilters.asLLSD();
-    state["dbl_touch"] = mDoubleClick.touch;
-    state["dbl_buy"] = mDoubleClick.buy;
-    state["dbl_sit"] = mDoubleClick.sit;
-    gSavedSettings.setLLSD(STATE_SETTING, state);
-}
-
-bool FSAreaSearch::isInScope(LLViewerObject* objectp) const
-{
-    // A linkset stands where its root does, which is how the server counts it on a parcel.
-    LLViewerObject* root = objectp->getRootEdit();
-    if (!root)
-    {
-        root = objectp;
-    }
-
-    switch (mScope)
-    {
-    case EScope::Parcel:
-        return LLViewerParcelMgr::instance().inAgentParcel(root->getPositionGlobal());
-    case EScope::Pinned:
-    {
-        const LLVector3 pos = root->getPositionRegion();
-        return root->getRegion() && root->getRegion()->getRegionID() == mPinnedRegionId && mPinnedCells.contains(pos.mV[VX], pos.mV[VY]);
-    }
-    case EScope::Region:
-        return root->getRegion() && root->getRegion() == gAgent.getRegion();
-    case EScope::Nearby:
-    default:
-        return calculateObjectDistance(mPanelList->getAgentLastPosition(), root) <= (F32)mNearbyRadius;
-    }
-}
-
-void FSAreaSearch::setScope(EScope scope)
-{
-    if (scope != EScope::Pinned)
-    {
-        mUnpinnedScope = scope;
-        unpinParcel();
-    }
-    // Only a new scope resets the sort; a radius change keeps the user's column choice.
-    const bool changed = scope != mScope;
-    mScope = scope;
-    if (mScopeRadio)
-    {
-        mScopeRadio->setValue(scope_key(scope));
-    }
-    if (mNearbyRadiusSpin)
-    {
-        mNearbyRadiusSpin->setEnabled(scope == EScope::Nearby);
-    }
-    if (changed)
-    {
-        applyDefaultSort();
-    }
-    saveState();
-    // Objects the new scope needs that were never fetched (neighbouring regions for
-    // Nearby) are picked up by findObjects() like any newly seen object.
-    relist();
-    requestParcelInfo();
-    updateParcelSummary(true);
-}
-
-void FSAreaSearch::applyDefaultSort()
-{
-    // On a parcel the question is what uses its land impact; elsewhere, what is near.
-    if (LLScrollListCtrl* list = mPanelList ? mPanelList->getResultList() : nullptr)
-    {
-        if (mScope == EScope::Parcel || mScope == EScope::Pinned)
-        {
-            list->sortByColumn("land_impact", false);
-        }
-        else
-        {
-            list->sortByColumn("distance", true);
-        }
-    }
-}
-
-void FSAreaSearch::onScopeCommit()
-{
-    mRadiusPending = false;
-    mNearbyRadius = llclamp((S32)mNearbyRadiusSpin->get(), 1, 4096);
-    const EScope scope = scope_from_key(mScopeRadio->getValue().asString());
-    setScope(scope == EScope::Pinned && mPinnedLocalId == INVALID_PARCEL_ID ? EScope::Parcel : scope);
-}
-
-void FSAreaSearch::onRadiusCommit()
-{
-    // A held arrow commits every step; re-list once the value settles, like typing a search.
-    mRadiusPending = true;
-    mRadiusTimer.reset();
-}
-
-void FSAreaSearch::applyRadius()
-{
-    mRadiusPending = false;
-    const S32 radius = llclamp((S32)mNearbyRadiusSpin->get(), 1, 4096);
-    if (radius == mNearbyRadius)
-    {
-        return;
-    }
-    mNearbyRadius = radius;
-    saveState();
-    relist();
-    updateParcelSummary(true);
-}
-
-void FSAreaSearch::onSearchKeystroke()
-{
-    // Typing applies after a short pause (idle()), not on every key.
-    mSearchPending = true;
-    mSearchTypingTimer.reset();
-}
-
-void FSAreaSearch::applySearch()
-{
-    mSearchPending = false;
-    // The editor also commits when it loses focus, e.g. on the first click into the list after
-    // typing; re-listing then would reset the scroll and move the row under the click.
-    mSearchEditor->resetDirty();
-    const std::string text = mSearchEditor->getText();
-    const S32 field = mSearchFieldCombo->getCurrentIndex();
-    const bool regex = mSearchRegexCheck->get();
-    SLAreaSearchFieldQueries field_queries;
-    for (size_t i = 0; i < mFieldEditors.size(); ++i)
-    {
-        mFieldEditors[i]->resetDirty();
-        field_queries[i] = mFieldEditors[i]->getText();
-    }
-    if (text == mAppliedSearchText && field == mAppliedSearchField && regex == mAppliedSearchRegex
-        && field_queries == mAppliedFieldQueries)
-    {
-        return;
-    }
-
-    const bool valid = mSearch.set(text, (SLAreaSearchField)field, regex, field_queries);
-    // An invalid regex keeps the previous query; say so on the boxes instead of a popup per key.
-    const std::string invalid_tip = valid ? LLStringUtil::null : getString("invalid_regex");
-    mSearchEditor->setTentative(!valid);
-    mSearchEditor->setToolTip(invalid_tip);
-    for (LLLineEditor* editor : mFieldEditors)
-    {
-        editor->setTentative(!valid);
-    }
-    mAppliedFieldQueries = field_queries;
-    mAppliedSearchText = text;
-    mAppliedSearchField = field;
-    mAppliedSearchRegex = regex;
-    saveState();
-    if (valid)
-    {
-        relist();
-    }
-}
-
-void FSAreaSearch::onTriStateCommit(SLAreaSearchProperty property, LLComboBox* combo)
-{
-    const S32 value = combo->getValue().asInteger();
-    mFilters.set(property, (value >= (S32)SLTriState::Any && value <= (S32)SLTriState::Hide) ? (SLTriState)value : SLTriState::Any);
-    saveState();
-    // Child prims and attachments no longer hidden are fetched by findObjects() as they are seen.
-    relist();
-}
-
-void FSAreaSearch::setOwnerFilter(const LLUUID& owner)
-{
-    mOwnerFilter = owner;
-    mOwnerFilterIsGroup = false;
-    for (const auto& [id, details] : mObjectDetails)
-    {
-        if (details.ownership_id == owner)
-        {
-            mOwnerFilterIsGroup = details.group_owned;
-            break;
-        }
-    }
-    mOwnerBar->setPickedOwner(owner);
-    updateOwnerChip();
-    relist();
-}
-
-void FSAreaSearch::updateOwnerChip()
-{
-    mOwnerChipPanel->setVisible(mOwnerFilter.notNull());
-    if (mOwnerFilter.isNull())
-    {
-        return;
-    }
-    std::string name;
-    bool requested = false;
-    getNameFromUUID(mOwnerFilter, name, mOwnerFilterIsGroup, requested);
-    LLStringUtil::format_map_t args;
-    args["[NAME]"] = mOwnerFilterIsGroup ? name : RLVa_hideNameIfRestricted(name);
-    mOwnerChipText->setText(getString("owner_chip", args));
-}
-
-void FSAreaSearch::requestParcelInfo()
-{
-    LLViewerRegion* region = gAgent.getRegion();
-    S32 local_id = INVALID_PARCEL_ID;
-    if (mScope == EScope::Pinned)
-    {
-        local_id = region && region->getRegionID() == mPinnedRegionId ? mPinnedLocalId : INVALID_PARCEL_ID;
-    }
-    else if (mScope == EScope::Parcel)
-    {
-        const LLParcel* parcel = LLViewerParcelMgr::instance().getAgentParcel();
-        local_id = parcel ? parcel->getLocalID() : INVALID_PARCEL_ID;
-    }
-    if (!region || local_id == INVALID_PARCEL_ID)
-    {
-        return;
-    }
-
-    const LLUUID region_id = region->getRegionID();
-    if (local_id != mParcelInfoLocalId || region_id != mParcelInfoRegionId)
-    {
-        // Another parcel: its numbers start unknown.
-        mParcelInfo.clear();
-        mParcelRootCount = -1;
-        mParcelInfoRetries = 0;
-        mParcelInfoLocalId = local_id;
-        mParcelInfoRegionId = region_id;
-    }
-    mParcelCountChanged = false;
-    mParcelInfoTimer.reset();
-
-    LLHandle<FSAreaSearch> handle = getDerivedHandle<FSAreaSearch>();
-    LLViewerParcelMgr::instance().requestParcelContents(region, local_id, [handle, local_id, region_id](const LLSD& info)
-    {
-        if (FSAreaSearch* self = handle.get())
-        {
-            self->onParcelInfo(info, local_id, region_id);
-        }
-    });
-}
-
-void FSAreaSearch::onParcelInfo(const LLSD& info, S32 local_id, const LLUUID& region_id)
-{
-    if (local_id != mParcelInfoLocalId || region_id != mParcelInfoRegionId)
-    {
-        return; // an earlier parcel's answer
-    }
-    // A failed lookup keeps the last numbers ("..." when there are none); it is retried a few
-    // times, and the next change, Refresh or parcel crossing asks again.
-    LLViewerRegion* region = gAgent.getRegion();
-    if (info.isMap())
-    {
-        mParcelInfo = info;
-        if (mScope == EScope::Pinned && local_id == mPinnedLocalId && region && region->getRegionID() == mPinnedRegionId)
-        {
-            // Until the cells arrive nothing is on the parcel; list it now.
-            const bool first_cells = mPinnedCells.empty();
-            const LLSD::Binary& bitmap = info["bitmap"].asBinary();
-            mPinnedCells.setFromBitmap(bitmap, (S32)(region->getWidth() / PARCEL_GRID_STEP_METERS));
-            if (first_cells && !mPinnedCells.empty())
+            else
             {
-                relist();
+                // empty the search text to prevent error in matchObject
+                mSearchName.erase();
+            }
+        }
+
+        if (!mSearchDescription.empty())
+        {
+            if (regexTest(mSearchDescription))
+            {
+                mRegexSearchDescription = mSearchDescription.c_str();
+            }
+            else
+            {
+                mSearchDescription.erase();
+            }
+        }
+
+        if (!mSearchOwner.empty())
+        {
+            if (regexTest(mSearchOwner))
+            {
+                mRegexSearchOwner = mSearchOwner.c_str();
+            }
+            else
+            {
+                mSearchOwner.erase();
+            }
+        }
+
+        if (!mSearchGroup.empty())
+        {
+            if (regexTest(mSearchGroup))
+            {
+                mRegexSearchGroup = mSearchGroup.c_str();
+            }
+            else
+            {
+                mSearchGroup.erase();
+            }
+        }
+
+        if (!mSearchCreator.empty())
+        {
+            if (regexTest(mSearchCreator))
+            {
+                mRegexSearchCreator = mSearchCreator.c_str();
+            }
+            else
+            {
+                mSearchCreator.erase();
+            }
+        }
+
+        if (!mSearchLastOwner.empty())
+        {
+            if (regexTest(mSearchLastOwner))
+            {
+                mRegexSearchLastOwner = mSearchLastOwner.c_str();
+            }
+            else
+            {
+                mSearchLastOwner.erase();
             }
         }
     }
-    updateParcelSummary(true);
+}
+
+bool FSAreaSearch::regexTest(std::string_view text)
+{
+    // couple regex patters one can use for testing. The regex will match a UUID.
+    // boost::regex pattern("[\\w]{8}-[\\w]{4}-[\\w]{4}-[\\w]{4}-[\\w]{12}");
+    // [\p{XDigit}]{8}(-[\p{XDigit}]{4}){3}-[\p{XDigit}]{12}
+    // to find all objects that don't belong to a group, use (?!^Name of the group$).* in the group field.
+
+    try
+    {
+        static const std::string test_text = "asdfghjklqwerty1234567890";
+        boost::regex pattern(text.data());
+        boost::regex_match(test_text, pattern);
+    }
+    catch(boost::regex_error& e)
+    {
+        LLSD args;
+        args["EWHAT"] = e.what();
+        LLNotificationsUtil::add("RegExFail", args);
+        LL_DEBUGS("FSAreaSearch") << "boost::regex_error error in regex: "<< e.what() << LL_ENDL;
+        return false;
+    }
+    catch(const std::exception& e)
+    {
+        LLSD args;
+        args["EWHAT"] = e.what();
+        LLNotificationsUtil::add("RegExFail", args);
+        LL_DEBUGS("FSAreaSearch") << "std::exception error in regex: "<< e.what() << LL_ENDL;
+        return false;
+    }
+    catch (...)
+    {
+        LLSD args;
+        args["EWHAT"] = "Unknown Error.";
+        LLNotificationsUtil::add("RegExFail", args);
+        LL_DEBUGS("FSAreaSearch") << "Unknown error in regex" << LL_ENDL;
+        return false;
+    }
+
+    return true;
+}
+
+void FSAreaSearch::clearSearchText()
+{
+    mSearchName.erase();
+    mSearchDescription.erase();
+    mSearchOwner.erase();
+    mSearchGroup.erase();
+    mSearchCreator.erase();
+    mSearchLastOwner.erase();
+}
+
+void FSAreaSearch::onButtonClickedSearch()
+{
+    unpinParcel();
+    // if the user blanks out a line, onCommitLine is not fired/called.
+    // calling this will make sure to update any blanked out lines.
+    onCommitLine();
+
+    mTab->selectFirstTab();
+    refreshList(false);
+}
+
+void FSAreaSearch::onCommitCheckboxRegex()
+{
+    mRegexSearch = mPanelFind->mCheckboxRegex->get();
+
+    if (mRegexSearch)
+    {
+        onCommitLine();
+    }
 }
 
 void FSAreaSearch::pinParcel(S32 local_id)
@@ -1556,282 +1445,52 @@ void FSAreaSearch::pinParcel(S32 local_id)
     {
         return;
     }
+    const LLUUID region_id = region->getRegionID();
+    mPinnedRegionId = region_id;
     mPinnedLocalId = local_id;
-    mPinnedRegionId = region->getRegionID();
     mPinnedCells = SLParcelCells();
-    mScopeRadio->setIndexEnabled(mScopeRadio->getItemCount() - 1, true);
-    mScopeRadio->getChild<LLCheckBoxCtrl>("pinned")->setLabel(getString("parcel_loading"));
-    setScope(EScope::Pinned);
+    mTab->selectFirstTab();
+    refreshList(false); // empty until the parcel's cells arrive
+
+    LLHandle<FSAreaSearch> handle = getDerivedHandle<FSAreaSearch>();
+    LLViewerParcelMgr::instance().requestParcelContents(region, local_id, [handle, local_id, region_id](const LLSD& info)
+    {
+        FSAreaSearch* self = handle.get();
+        LLViewerRegion* region = gAgent.getRegion();
+        if (!self || self->mPinnedLocalId != local_id || self->mPinnedRegionId != region_id
+            || !region || region->getRegionID() != region_id)
+        {
+            return; // another parcel was picked, or the region left, meanwhile
+        }
+        if (!info.isMap() || !self->mPinnedCells.setFromBitmap(info["bitmap"].asBinary(), (S32)(region->getWidth() / PARCEL_GRID_STEP_METERS)))
+        {
+            LLSD args;
+            args["MESSAGE"] = self->getString("parcel_failed");
+            LLNotificationsUtil::add("GenericAlert", args);
+            return;
+        }
+        LLStringUtil::format_map_t args;
+        args["[PARCEL]"] = info["name"].asString();
+        self->setTitle(self->getString("title_parcel", args));
+        self->refreshList(false);
+    });
 }
 
 void FSAreaSearch::unpinParcel()
 {
-    if (mPinnedLocalId == INVALID_PARCEL_ID)
+    if (mPinnedRegionId.isNull())
     {
         return;
     }
-    mPinnedLocalId = INVALID_PARCEL_ID;
     mPinnedRegionId.setNull();
+    mPinnedLocalId = INVALID_PARCEL_ID;
     mPinnedCells = SLParcelCells();
-    mScopeRadio->getChild<LLCheckBoxCtrl>("pinned")->setLabel(getString("pinned_default"));
-    mScopeRadio->setIndexEnabled(mScopeRadio->getItemCount() - 1, false);
+    setTitle(getString("title_plain"));
 }
 
-void FSAreaSearch::refreshParcelNumbers()
+void FSAreaSearch::setFindOwnerText(const std::string& value)
 {
-    mRegionParcels->reset();
-    requestParcelInfo();
-}
-
-void FSAreaSearch::updateParcelSummary(bool force)
-{
-    if (!force && mSummaryTimer.getElapsedTimeF32() < SUMMARY_INTERVAL)
-    {
-        return;
-    }
-    mSummaryTimer.reset();
-
-    // Every cached root object in scope that counts against land: not attachments, not
-    // temporary, whatever the search and filters show. A root counts as soon as it is seen; its
-    // share also needs its properties (the owner) and its cost.
-    const bool on_parcel = mScope == EScope::Parcel || mScope == EScope::Pinned;
-    const SLRegionParcelMap& region_parcels = mRegionParcels->parcels();
-    std::vector<SLParcelObject> objects;
-    std::map<LLUUID, bool> owner_is_group;
-    std::map<S32, S32> roots_by_parcel;
-    S32 roots = 0;
-    S32 loaded = 0;
-    for (const auto& [id, details] : mObjectDetails)
-    {
-        LLViewerObject* objectp = gObjectList.findObject(id);
-        if (!objectp || !objectp->isRoot() || objectp->isAttachment() || objectp->flagTemporaryOnRez() || !isInScope(objectp))
-        {
-            continue;
-        }
-        ++roots;
-        if (mScope == EScope::Region)
-        {
-            const LLVector3 pos = objectp->getPositionRegion();
-            if (const S32 local_id = region_parcels.parcelAt(region_parcels.cellAt(pos.mV[VX], pos.mV[VY])); local_id != INVALID_PARCEL_ID)
-            {
-                ++roots_by_parcel[local_id];
-            }
-        }
-        if (details.request != FSObjectProperties::FINISHED)
-        {
-            continue;
-        }
-        if (const F32 cost = objectp->getLinksetCost(); cost > F_ALMOST_ZERO)
-        {
-            objects.push_back({ details.ownership_id, sl_land_impact(cost) });
-            owner_is_group[details.ownership_id] = details.group_owned;
-            loaded += objects.back().land_impact;
-        }
-    }
-
-    // Objects appeared or vanished: the server's count moved too.
-    if (on_parcel)
-    {
-        if (mParcelRootCount >= 0 && roots != mParcelRootCount)
-        {
-            mParcelCountChanged = true;
-        }
-        mParcelRootCount = roots;
-        if (mParcelCountChanged && mParcelInfoTimer.getElapsedTimeF32() > PARCEL_INFO_INTERVAL)
-        {
-            requestParcelInfo();
-        }
-    }
-    else if (mScope == EScope::Region)
-    {
-        mRegionParcels->noteRoots(roots_by_parcel, roots);
-    }
-
-    // What the server counts and allows: a parcel's numbers, the region's parcels added up, or
-    // none for Nearby, where the bar is just what has loaded in range.
-    LLViewerRegion* region = gAgent.getRegion();
-    const S32 max_tasks = region ? (S32)region->getMaxTasks() : 0;
-    bool known = false;
-    S32 used = 0;
-    S32 capacity = 0;
-    if (on_parcel && mParcelInfo.isMap())
-    {
-        known = true;
-        used = mParcelInfo["total_prims"].asInteger();
-        capacity = sl_parcel_capacity(mParcelInfo["max_prims"].asInteger(), (F32)mParcelInfo["prim_bonus"].asReal(), max_tasks);
-    }
-    else if (mScope == EScope::Region && region_parcels.complete())
-    {
-        known = true;
-        used = region_parcels.used();
-        capacity = max_tasks;
-    }
-    const SLParcelSummary summary = sl_summarize_parcel(objects, used, capacity);
-
-    std::vector<std::string> labels;
-    for (const SLOwnerShare& share : summary.owners)
-    {
-        std::string name;
-        bool requested = false;
-        const bool group = owner_is_group[share.owner];
-        getNameFromUUID(share.owner, name, group, requested);
-        labels.push_back(group ? name : RLVa_hideNameIfRestricted(name));
-    }
-    mOwnerBar->setSummary(summary, labels);
-
-    // The header: what is summed, then its land impact against what it allows.
-    const bool hide_location = gRlvHandler.hasBehaviour(RLV_BHVR_SHOWLOC);
-    LLStringUtil::format_map_t args;
-    std::string name_text = getString("parcel_loading");
-    std::string used_text = getString("parcel_loading");
-    std::string pool_text;
-    switch (mScope)
-    {
-    case EScope::Parcel:
-    case EScope::Pinned:
-    {
-        mParcelUsedText->setToolTip(getString("parcel_used_tip"));
-        if (!known)
-        {
-            break;
-        }
-        const std::string parcel_name = hide_location ? RlvStrings::getString(RlvStringKeys::Hidden::Parcel)
-                                      : mParcelInfo["name"].asString().empty() ? getString("unnamed_parcel") : mParcelInfo["name"].asString();
-        args["[NAME]"] = parcel_name;
-        args["[AREA]"] = llformat("%d", mParcelInfo["area"].asInteger());
-        name_text = getString("parcel_name", args);
-        if (mScope == EScope::Pinned)
-        {
-            mScopeRadio->getChild<LLCheckBoxCtrl>("pinned")->setLabel(parcel_name);
-        }
-        args["[USED]"] = llformat("%d", used);
-        args["[CAPACITY]"] = llformat("%d", capacity);
-        used_text = getString("parcel_used", args);
-
-        // Parcels of one owner in a region can share one pool; show it when it differs.
-        const S32 pool_used = mParcelInfo["sim_wide_total_prims"].asInteger();
-        const S32 pool_max = max_tasks > 0 ? llmin(mParcelInfo["sim_wide_max_prims"].asInteger(), max_tasks) : mParcelInfo["sim_wide_max_prims"].asInteger();
-        if (pool_max > 0 && (pool_used != used || pool_max != capacity))
-        {
-            args["[USED]"] = llformat("%d", pool_used);
-            args["[MAX]"] = llformat("%d", pool_max);
-            pool_text = getString("parcel_pool", args);
-        }
-        break;
-    }
-    case EScope::Region:
-        mParcelUsedText->setToolTip(getString("region_used_tip"));
-        args["[REGION]"] = hide_location ? RlvStrings::getString(RlvStringKeys::Hidden::Region) : region ? region->getName() : LLStringUtil::null;
-        args["[PARCELS]"] = llformat("%d", (S32)region_parcels.size());
-        name_text = getString(!known ? "region_name_loading" : region_parcels.size() == 1 ? "region_name_one" : "region_name", args);
-        if (known)
-        {
-            args["[USED]"] = llformat("%d", used);
-            args["[CAPACITY]"] = llformat("%d", capacity);
-            used_text = getString("parcel_used", args);
-        }
-        break;
-    case EScope::Nearby:
-    default:
-        mParcelUsedText->setToolTip(getString("nearby_used_tip"));
-        args["[RADIUS]"] = llformat("%d", mNearbyRadius);
-        name_text = getString("nearby_name", args);
-        args["[USED]"] = llformat("%d", loaded);
-        used_text = getString("nearby_used", args);
-        break;
-    }
-    mParcelNameText->setText(name_text);
-    mParcelUsedText->setText(used_text);
-    mParcelPoolText->setVisible(!pool_text.empty());
-    mParcelPoolText->setText(pool_text);
-}
-
-void FSAreaSearch::onMoreFiltersCommit()
-{
-    mFilters.price_min = (S32)mPriceMinSpin->get();
-    mFilters.price_max = (S32)mPriceMaxSpin->get();
-    mFilters.click_action_filter = (U8)llmax(0, mClickActionCombo->getCurrentIndex());
-    saveState();
-    relist();
-}
-
-void FSAreaSearch::showMoreFilters(bool show)
-{
-    mMoreFiltersShown = show;
-    mMoreFiltersPanel->setVisible(show);
-    mMoreFiltersButton->setToggleState(show);
-    resizeFiltersPanel();
-}
-
-void FSAreaSearch::resizeFiltersPanel()
-{
-    // The filter panel scrolls; give it the height of what is showing.
-    const S32 height = mFiltersPanelCollapsedHeight
-        + (mMoreFiltersShown ? mMoreFiltersPanel->getRect().getHeight() : 0)
-        + (mMoreFieldsApplied ? mMoreFieldsPanel->getRect().getHeight() : 0);
-    mFiltersPanel->reshape(mFiltersPanel->getRect().getWidth(), height);
-}
-
-void FSAreaSearch::showMoreFields(bool show)
-{
-    mMoreFieldsShown = show;
-    mMoreFieldsButton->setToggleState(show);
-    if (show == mMoreFieldsApplied)
-    {
-        return;
-    }
-
-    // Everything under the boxes (Show, More filters) moves down to make room, or back up.
-    const S32 shift = mMoreFieldsPanel->getRect().getHeight();
-    const S32 panel_top = mMoreFieldsPanel->getRect().mTop;
-    std::vector<LLView*> lower;
-    for (LLView* child : *mFiltersPanel->getChildList())
-    {
-        if (child != mMoreFieldsPanel && child->getRect().mTop < panel_top)
-        {
-            lower.push_back(child);
-        }
-    }
-    mMoreFieldsApplied = show;
-    mMoreFieldsPanel->setVisible(show);
-    // The reshape keeps top-anchored children at their distance from the top; the lower ones
-    // then move by the room the boxes take.
-    resizeFiltersPanel();
-    for (LLView* child : lower)
-    {
-        child->translate(0, show ? -shift : shift);
-    }
-}
-
-SLAreaSearchFacts FSAreaSearch::buildFacts(const FSObjectProperties& details, LLViewerObject* objectp) const
-{
-    SLAreaSearchFacts facts;
-    auto set = [&facts](SLAreaSearchProperty property, bool has) { facts.has.set((size_t)property, has); };
-
-    bool shared_media = false;
-    for (U8 i = 0; i < objectp->getNumTEs() && !shared_media; ++i)
-    {
-        shared_media = objectp->getTE(i) && objectp->getTE(i)->hasMedia();
-    }
-
-    set(SLAreaSearchProperty::Temporary, objectp->flagTemporaryOnRez());
-    set(SLAreaSearchProperty::Attachment, objectp->isAttachment());
-    set(SLAreaSearchProperty::Physical, objectp->flagUsePhysics());
-    set(SLAreaSearchProperty::Phantom, objectp->flagPhantom());
-    set(SLAreaSearchProperty::Locked, !(details.owner_mask & PERM_MOVE));
-    set(SLAreaSearchProperty::Scripted, objectp->flagScripted());
-    set(SLAreaSearchProperty::SharedMedia, shared_media);
-    set(SLAreaSearchProperty::ForSale, details.sale_info.isForSale());
-    set(SLAreaSearchProperty::Copy, details.owner_mask & PERM_COPY);
-    set(SLAreaSearchProperty::Modify, details.owner_mask & PERM_MODIFY);
-    set(SLAreaSearchProperty::Transfer, details.owner_mask & PERM_TRANSFER);
-    set(SLAreaSearchProperty::ReflectionProbe, objectp->mIsReflectionProbe);
-    set(SLAreaSearchProperty::ChildPrim, !(objectp->isRoot() || (objectp->isAttachment() && objectp->isRootEdit())));
-
-    facts.price = details.sale_info.getSalePrice();
-    facts.handles_touch = objectp->flagHandleTouch();
-    facts.click_action = objectp->getClickAction();
-    return facts;
+    mPanelFind->mOwnerLineEditor->setText(value);
 }
 
 
@@ -1853,10 +1512,6 @@ FSPanelAreaSearchList::FSPanelAreaSearchList(FSAreaSearch* pointer)
     mColumnBits["group"] = 128;
     mColumnBits["creator"] = 256;
     mColumnBits["last_owner"] = 512;
-
-    // The gear menu (menu_area_search_gear.xml) is built with this panel.
-    mCommitCallbackRegistrar.add("AreaSearch.Gear.Toggle", boost::bind(&FSPanelAreaSearchList::onGearToggle, this, _2));
-    mEnableCallbackRegistrar.add("AreaSearch.Gear.Check", boost::bind(&FSPanelAreaSearchList::onGearCheck, this, _2));
 }
 
 bool FSPanelAreaSearchList::postBuild()
@@ -1889,10 +1544,6 @@ bool FSPanelAreaSearchList::postBuild()
 // virtual
 FSPanelAreaSearchList::~FSPanelAreaSearchList()
 {
-    if (LLContextMenu* menu = mColumnMenuHandle.get())
-    {
-        menu->die();
-    }
     if (mFSAreaSearchColumnConfigConnection.connected())
     {
         mFSAreaSearchColumnConfigConnection.disconnect();
@@ -1902,7 +1553,6 @@ FSPanelAreaSearchList::~FSPanelAreaSearchList()
 void FSPanelAreaSearchList::onClickRefresh()
 {
     mFSAreaSearch->refreshList(true);
-    mFSAreaSearch->refreshParcelNumbers();
 }
 
 // Handle keyboard shortcuts for the Area Search results list
@@ -1988,12 +1638,12 @@ void FSPanelAreaSearchList::onCommitCheckboxBeacons()
 
 void FSPanelAreaSearchList::setCounterText()
 {
-    mCounterText->setText(getString("counter_blank"));
+    mCounterText->setText(getString("ListedPendingTotalBlank"));
 }
 
 void FSPanelAreaSearchList::setCounterText(LLStringUtil::format_map_t args)
 {
-    mCounterText->setText(getString("counter_format", args));
+    mCounterText->setText(getString("ListedPendingTotalFilled", args));
 }
 
 void FSPanelAreaSearchList::onDoubleClick()
@@ -2012,46 +1662,25 @@ void FSPanelAreaSearchList::onDoubleClick()
 
         // Focus the camera on the picked object. This is the implicit
         // "where is it?" behavior expected on double-click; the optional
-        // buy/touch/sit extras from the gear menu layer on top.
+        // buy/touch/sit checkboxes below layer on top.
         gAgentCamera.setFocusOnAvatar(false, ANIMATE);
         gAgentCamera.setFocusGlobal(objectp->getPositionGlobal(), object_id);
 
-        const FSAreaSearch::DoubleClickExtras& extras = mFSAreaSearch->getDoubleClickExtras();
-        if (extras.buy)
+        if (mFSAreaSearch->getPanelAdvanced()->mCheckboxClickBuy->get())
         {
             buyObject(details, objectp);
         }
 
-        if (extras.touch)
+        if (mFSAreaSearch->getPanelAdvanced()->mCheckboxClickTouch->get())
         {
             touchObject(objectp);
         }
 
-        if (extras.sit)
+        if (mFSAreaSearch->getPanelAdvanced()->mCheckboxClickSit->get())
         {
             sitOnObject(details, objectp);
         }
     }
-}
-
-bool FSPanelAreaSearchList::handleRightMouseDown(S32 x, S32 y, MASK mask)
-{
-    if (LLPanel::handleRightMouseDown(x, y, mask))
-    {
-        return true;
-    }
-
-    // The list only handles right-clicks on rows (LLScrollListCtrl::handleRightMouseDown), so a
-    // click on its column headers falls through to here: which columns to show.
-    S32 list_x = 0;
-    S32 list_y = 0;
-    localPointToOtherView(x, y, &list_x, &list_y, mResultList);
-    if (mResultList->pointInView(list_x, list_y) && list_y > mResultList->getItemListRect().mTop)
-    {
-        showColumnMenu(list_x, list_y);
-        return true;
-    }
-    return false;
 }
 
 void FSPanelAreaSearchList::onRightMouseDown(S32 x, S32 y, MASK /*mask*/)
@@ -2094,15 +1723,14 @@ void FSPanelAreaSearchList::updateScrollList()
     LLScrollListColumn* distance_column = mResultList->getColumn("distance");
     LLViewerRegion* our_region = gAgent.getRegion();
 
-    // Rows whose object has gone away or left the scope are removed together afterwards: a
-    // parcel crossing can drop thousands at once.
+    // Rows whose object has gone away are removed together afterwards: thousands can go at once.
     std::unordered_set<const LLScrollListItem*> gone;
     for (const LLScrollListItem* item : mResultList->getAllData())
     {
         const LLUUID& row_id = item->getUUID();
         LLViewerObject* objectp = gObjectList.findObject(row_id);
 
-        if (!objectp || !mFSAreaSearch->isSearchableObject(objectp, our_region) || !mFSAreaSearch->isInScope(objectp))
+        if (!objectp || !mFSAreaSearch->isSearchableObject(objectp, our_region))
         {
             gone.insert(item);
             mFSAreaSearch->mObjectDetails[row_id].listed = false;
@@ -2198,59 +1826,6 @@ void FSPanelAreaSearchList::setColumnVisible(std::string_view column, bool visib
     }
 }
 
-void FSPanelAreaSearchList::showColumnMenu(S32 x, S32 y)
-{
-    if (LLContextMenu* old_menu = mColumnMenuHandle.get())
-    {
-        old_menu->die();
-        mColumnMenuHandle.markDead();
-    }
-
-    LLUICtrl::CommitCallbackRegistry::ScopedRegistrar registrar;
-    registrar.add("AreaSearch.Column.Toggle", [this](LLUICtrl*, const LLSD& column)
-        { setColumnVisible(column.asStringRef(), !isColumnVisible(column.asStringRef())); });
-    LLUICtrl::EnableCallbackRegistry::ScopedRegistrar enable_registrar;
-    enable_registrar.add("AreaSearch.Column.Visible", [this](LLUICtrl*, const LLSD& column)
-        { return isColumnVisible(column.asStringRef()); });
-
-    llassert(LLMenuGL::sMenuContainer != nullptr);
-    LLContextMenu* menu = LLUICtrlFactory::getInstance()->createFromFile<LLContextMenu>(
-        "menu_area_search_columns.xml", LLMenuGL::sMenuContainer, LLViewerMenuHolderGL::child_registry_t::instance());
-    if (!menu)
-    {
-        return;
-    }
-    mColumnMenuHandle = menu->getHandle();
-    menu->show(x, y);
-    LLMenuGL::showPopup(mResultList, menu, x, y);
-}
-
-void FSPanelAreaSearchList::onGearToggle(const LLSD& userdata)
-{
-    FSAreaSearch::DoubleClickExtras& extras = mFSAreaSearch->getDoubleClickExtras();
-    const std::string& action = userdata.asStringRef();
-    if (action == "touch")
-    {
-        extras.touch = !extras.touch;
-    }
-    else if (action == "buy")
-    {
-        extras.buy = !extras.buy;
-    }
-    else if (action == "sit")
-    {
-        extras.sit = !extras.sit;
-    }
-    mFSAreaSearch->saveState();
-}
-
-bool FSPanelAreaSearchList::onGearCheck(const LLSD& userdata)
-{
-    const FSAreaSearch::DoubleClickExtras& extras = mFSAreaSearch->getDoubleClickExtras();
-    const std::string& action = userdata.asStringRef();
-    return (action == "touch" && extras.touch) || (action == "buy" && extras.buy) || (action == "sit" && extras.sit);
-}
-
 void FSPanelAreaSearchList::updateName(const LLUUID& id, const std::string& name)
 {
     LLScrollListColumn* creator_column = mResultList->getColumn("creator");
@@ -2320,7 +1895,7 @@ bool FSPanelAreaSearchList::onContextMenuItemEnable(const LLSD& userdata)
     }
     else if (parameter == "script")
     {
-        // #425: needs the #Slipstream Helper; off (with the reason as tooltip, see
+        // #425: needs the #Jorvik Helper; off (with the reason as tooltip, see
         // FSAreaSearchMenu::show) while it cannot run here.
         return mResultList->getNumSelected() > 0 && SLScriptInfo::instance().canRequest();
     }
@@ -2423,7 +1998,8 @@ bool FSPanelAreaSearchList::onContextMenuItemClick(const LLSD& userdata)
     }
     if (action == "filter_my_objects")
     {
-        mFSAreaSearch->setOwnerFilter(gAgent.getID());
+        mFSAreaSearch->setFindOwnerText(gAgentUsername);
+        mFSAreaSearch->onButtonClickedSearch();
         return true;
     }
 
@@ -2782,4 +2358,381 @@ void FSPanelAreaSearchList::sitOnObject(FSObjectProperties& details, LLViewerObj
             LL_WARNS("FSAreaSearch") << "No LLSelectNode node" << LL_ENDL;
         }
     }
+}
+
+//---------------------------------------------------------------------------
+// Find panel
+//---------------------------------------------------------------------------
+
+FSPanelAreaSearchFind::FSPanelAreaSearchFind(FSAreaSearch* pointer)
+:   LLPanel(),
+    mFSAreaSearch(pointer)
+{
+}
+
+bool FSPanelAreaSearchFind::postBuild()
+{
+    mNameLineEditor = getChild<LLLineEditor>("name_search");
+    mNameLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mDescriptionLineEditor = getChild<LLLineEditor>("description_search");
+    mDescriptionLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mOwnerLineEditor = getChild<LLLineEditor>("owner_search");
+    mOwnerLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mGroupLineEditor = getChild<LLLineEditor>("group_search");
+    mGroupLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mCreatorLineEditor = getChild<LLLineEditor>("creator_search");
+    mCreatorLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mLastOwnerLineEditor = getChild<LLLineEditor>("last_owner_search");
+    mLastOwnerLineEditor->setCommitCallback(boost::bind(&FSAreaSearch::onCommitLine, mFSAreaSearch));
+
+    mCheckboxRegex = getChild<LLCheckBoxCtrl>("regular_expression");
+    mCheckboxRegex->setCommitCallback(boost::bind(&FSAreaSearch::onCommitCheckboxRegex, mFSAreaSearch));
+
+    mSearchButton = getChild<LLButton>("search");
+    mSearchButton->setClickedCallback(boost::bind(&FSAreaSearch::onButtonClickedSearch, mFSAreaSearch));
+
+    mClearButton = getChild<LLButton>("clear");
+    mClearButton->setClickedCallback(boost::bind(&FSPanelAreaSearchFind::onButtonClickedClear, this));
+
+    return LLPanel::postBuild();
+}
+
+void FSPanelAreaSearchFind::onButtonClickedClear()
+{
+    mNameLineEditor->clear();
+    mDescriptionLineEditor->clear();
+    mOwnerLineEditor->clear();
+    mGroupLineEditor->clear();
+    mCreatorLineEditor->clear();
+    mLastOwnerLineEditor->clear();
+    mFSAreaSearch->clearSearchText();
+}
+
+// handle the "enter" key
+bool FSPanelAreaSearchFind::handleKeyHere(KEY key, MASK mask)
+{
+    if (KEY_RETURN == key)
+    {
+        mFSAreaSearch->onButtonClickedSearch();
+        return true;
+    }
+
+    return LLPanel::handleKeyHere(key, mask);
+}
+
+
+//---------------------------------------------------------------------------
+// Filter panel
+//---------------------------------------------------------------------------
+
+FSPanelAreaSearchFilter::FSPanelAreaSearchFilter(FSAreaSearch* pointer)
+:   LLPanel(),
+    mFSAreaSearch(pointer)
+{
+}
+
+bool FSPanelAreaSearchFilter::postBuild()
+{
+    mCheckboxLocked = getChild<LLCheckBoxCtrl>("filter_locked");
+    mCheckboxLocked->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyLocked"));
+    mCheckboxLocked->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxPhysical = getChild<LLCheckBoxCtrl>("filter_physical");
+    mCheckboxPhysical->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyPhysical"));
+    mCheckboxPhysical->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxTemporary = getChild<LLCheckBoxCtrl>("filter_temporary");
+    mCheckboxTemporary->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyTemporary"));
+    mCheckboxTemporary->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxPhantom = getChild<LLCheckBoxCtrl>("filter_phantom");
+    mCheckboxPhantom->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyPhantom"));
+    mCheckboxPhantom->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxForSale = getChild<LLCheckBoxCtrl>("filter_for_sale");
+    mCheckboxForSale->set(gSavedSettings.getBOOL("FSAreaSearch_FilterForSale"));
+    mCheckboxForSale->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxAttachment = getChild<LLCheckBoxCtrl>("filter_attachment");
+    mCheckboxAttachment->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyAttachments"));
+    mCheckboxAttachment->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mSpinForSaleMinValue = getChild<LLSpinCtrl>("min_price");
+    mSpinForSaleMinValue->set((F32)gSavedSettings.getS32("FSAreaSearch_MinimumPrice"));
+    mSpinForSaleMinValue->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitSpin, this));
+
+    mSpinForSaleMaxValue = getChild<LLSpinCtrl>("max_price");
+    mSpinForSaleMaxValue->set((F32)gSavedSettings.getS32("FSAreaSearch_MaximumPrice"));
+    mSpinForSaleMaxValue->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitSpin, this));
+
+    mComboClickAction = getChild<LLComboBox>("click_action");
+    mComboClickAction->setValue(gSavedSettings.getLLSD("FSAreaSearch_ClickAction"));
+    mComboClickAction->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCombo, this));
+
+    mCheckboxExcludeAttachment = getChild<LLCheckBoxCtrl>("exclude_attachment");
+    mCheckboxExcludeAttachment->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludeAttachments"));
+    mCheckboxExcludeAttachment->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxExcludePhysics = getChild<LLCheckBoxCtrl>("exclude_physical");
+    mCheckboxExcludePhysics->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludePhysical"));
+    mCheckboxExcludePhysics->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxExcludetemporary = getChild<LLCheckBoxCtrl>("exclude_temporary");
+    mCheckboxExcludetemporary->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludeTemporary"));
+    mCheckboxExcludetemporary->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxExcludeReflectionProbes = getChild<LLCheckBoxCtrl>("exclude_reflection_probes");
+    mCheckboxExcludeReflectionProbes->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludeReflectionProbes"));
+    mCheckboxExcludeReflectionProbes->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxExcludeChildPrim = getChild<LLCheckBoxCtrl>("exclude_childprim");
+    mCheckboxExcludeChildPrim->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludeChildPrims"));
+    mCheckboxExcludeChildPrim->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxExcludeNeighborRegions = getChild<LLCheckBoxCtrl>("exclude_neighbor_region");
+    mCheckboxExcludeNeighborRegions->set(gSavedSettings.getBOOL("FSAreaSearch_ExcludeNeighborRegions"));
+    mCheckboxExcludeNeighborRegions->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mButtonApply = getChild<LLButton>("apply");
+    mButtonApply->setClickedCallback(boost::bind(&FSAreaSearch::onButtonClickedSearch, mFSAreaSearch));
+
+    mButtonApply = getChild<LLButton>("save_as_default");
+    mButtonApply->setClickedCallback(boost::bind(&FSPanelAreaSearchFilter::onButtonClickedSaveAsDefault, this));
+
+    mCheckboxDistance = getChild<LLCheckBoxCtrl>("filter_distance");
+    mCheckboxDistance->set(gSavedSettings.getBOOL("FSAreaSearch_FilterDistance"));
+    mCheckboxDistance->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mSpinDistanceMinValue = getChild<LLSpinCtrl>("min_distance");
+    mSpinDistanceMinValue->set((F32)gSavedSettings.getS32("FSAreaSearch_MinimumDistance"));
+    mSpinDistanceMinValue->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitSpin, this));
+
+    mSpinDistanceMaxValue = getChild<LLSpinCtrl>("max_distance");
+    mSpinDistanceMaxValue->set((F32)gSavedSettings.getS32("FSAreaSearch_MaximumDistance"));
+    mSpinDistanceMaxValue->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitSpin, this));
+
+    mCheckboxMoaP = getChild<LLCheckBoxCtrl>("filter_moap");
+    mCheckboxMoaP->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyMOAP"));
+    mCheckboxMoaP->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxReflectionProbe = getChild<LLCheckBoxCtrl>("filter_reflection_probe");
+    mCheckboxReflectionProbe->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyReflectionProbes"));
+    mCheckboxReflectionProbe->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxPermCopy = getChild<LLCheckBoxCtrl>("filter_perm_copy");
+    mCheckboxPermCopy->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyCopiable"));
+    mCheckboxPermCopy->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxPermModify = getChild<LLCheckBoxCtrl>("filter_perm_modify");
+    mCheckboxPermModify->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyModifiable"));
+    mCheckboxPermModify->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxPermTransfer = getChild<LLCheckBoxCtrl>("filter_perm_transfer");
+    mCheckboxPermTransfer->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyTransferable"));
+    mCheckboxPermTransfer->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    mCheckboxAgentParcelOnly = getChild<LLCheckBoxCtrl>("filter_agent_parcel_only");
+    mCheckboxAgentParcelOnly->set(gSavedSettings.getBOOL("FSAreaSearch_OnlyCurrentParcel"));
+    mCheckboxAgentParcelOnly->setCommitCallback(boost::bind(&FSPanelAreaSearchFilter::onCommitCheckbox, this));
+
+    onCommitCheckbox();
+    onCommitSpin();
+    onCommitCombo();
+
+    return LLPanel::postBuild();
+}
+
+void FSPanelAreaSearchFilter::onCommitCheckbox()
+{
+    mFSAreaSearch->setFilterLocked(mCheckboxLocked->get());
+    mFSAreaSearch->setFilterPhantom(mCheckboxPhantom->get());
+    mFSAreaSearch->setFilterMoaP(mCheckboxMoaP->get());
+    mFSAreaSearch->setFilterReflectionProbe(mCheckboxReflectionProbe->get());
+
+    if (mCheckboxExcludePhysics->get())
+    {
+        mFSAreaSearch->setFilterPhysical(false);
+        mCheckboxPhysical->set(false);
+        mCheckboxPhysical->setEnabled(false);
+        mFSAreaSearch->setExcludePhysics(true);
+    }
+    else
+    {
+        mCheckboxPhysical->setEnabled(true);
+        mFSAreaSearch->setExcludePhysics(false);
+    }
+    mFSAreaSearch->setFilterPhysical(mCheckboxPhysical->get());
+
+    if (mCheckboxExcludetemporary->get())
+    {
+        mFSAreaSearch->setFilterTemporary(false);
+        mCheckboxTemporary->set(false);
+        mCheckboxTemporary->setEnabled(false);
+        mFSAreaSearch->setExcludetemporary(true);
+    }
+    else
+    {
+        mCheckboxTemporary->setEnabled(true);
+        mFSAreaSearch->setExcludetemporary(false);
+    }
+    mFSAreaSearch->setFilterTemporary(mCheckboxTemporary->get());
+
+    if (mCheckboxExcludeReflectionProbes->get())
+    {
+        mFSAreaSearch->setFilterReflectionProbe(false);
+        mCheckboxReflectionProbe->set(false);
+        mCheckboxReflectionProbe->setEnabled(false);
+        mFSAreaSearch->setExcludeReflectionProbe(true);
+    }
+    else
+    {
+        mCheckboxReflectionProbe->setEnabled(true);
+        mFSAreaSearch->setExcludeReflectionProbe(false);
+    }
+
+    if (mCheckboxExcludeAttachment->get())
+    {
+        mFSAreaSearch->setFilterAttachment(false);
+        mCheckboxAttachment->set(false);
+        mCheckboxAttachment->setEnabled(false);
+        mFSAreaSearch->setExcludeAttachment(true);
+    }
+    else
+    {
+        mCheckboxAttachment->setEnabled(true);
+        mFSAreaSearch->setExcludeAttachment(false);
+    }
+    mFSAreaSearch->setFilterAttachment(mCheckboxAttachment->get());
+
+    mFSAreaSearch->setFilterForSale(mCheckboxForSale->get());
+    mSpinForSaleMinValue->setEnabled(mCheckboxForSale->get());
+    mSpinForSaleMaxValue->setEnabled(mCheckboxForSale->get());
+
+    mFSAreaSearch->setFilterDistance(mCheckboxDistance->get());
+    mSpinDistanceMinValue->setEnabled(mCheckboxDistance->get());
+    mSpinDistanceMaxValue->setEnabled(mCheckboxDistance->get());
+
+    mFSAreaSearch->setExcludeChildPrims(mCheckboxExcludeChildPrim->get());
+
+    mFSAreaSearch->setExcludeNeighborRegions(mCheckboxExcludeNeighborRegions->get());
+
+    mFSAreaSearch->setFilterPermCopy(mCheckboxPermCopy->get());
+    mFSAreaSearch->setFilterPermModify(mCheckboxPermModify->get());
+    mFSAreaSearch->setFilterPermTransfer(mCheckboxPermTransfer->get());
+
+    mFSAreaSearch->setFilterAgentParcelOnly(mCheckboxAgentParcelOnly->get());
+}
+
+void FSPanelAreaSearchFilter::onCommitSpin()
+{
+    mFSAreaSearch->setFilterForSaleMin(mSpinForSaleMinValue->getValue().asInteger());
+    mFSAreaSearch->setFilterForSaleMax(mSpinForSaleMaxValue->getValue().asInteger());
+
+    mFSAreaSearch->setFilterDistanceMin(mSpinDistanceMinValue->getValue().asInteger());
+    mFSAreaSearch->setFilterDistanceMax(mSpinDistanceMaxValue->getValue().asInteger());
+}
+
+void FSPanelAreaSearchFilter::onCommitCombo()
+{
+    if (mComboClickAction->getCurrentIndex() > 0)
+    {
+        mFSAreaSearch->setFilterClickAction(true);
+        mFSAreaSearch->setFilterClickActionType((U8)mComboClickAction->getCurrentIndex());
+    }
+    else
+    {
+        mFSAreaSearch->setFilterClickAction(false);
+        mFSAreaSearch->setFilterClickActionType(0);
+    }
+}
+
+void FSPanelAreaSearchFilter::onButtonClickedSaveAsDefault()
+{
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyLocked", mCheckboxLocked->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyPhysical", mCheckboxPhysical->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyTemporary", mCheckboxTemporary->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyPhantom", mCheckboxPhantom->get());
+    gSavedSettings.setBOOL("FSAreaSearch_FilterForSale", mCheckboxForSale->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyAttachments", mCheckboxAttachment->get());
+    gSavedSettings.setS32("FSAreaSearch_MinimumPrice", (S32)mSpinForSaleMinValue->get());
+    gSavedSettings.setS32("FSAreaSearch_MaximumPrice", (S32)mSpinForSaleMaxValue->get());
+    gSavedSettings.setLLSD("FSAreaSearch_ClickAction", mComboClickAction->getValue());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludeAttachments", mCheckboxExcludeAttachment->get());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludePhysical", mCheckboxExcludePhysics->get());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludeTemporary", mCheckboxExcludetemporary->get());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludeReflectionProbes", mCheckboxExcludeReflectionProbes->get());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludeChildPrims", mCheckboxExcludeChildPrim->get());
+    gSavedSettings.setBOOL("FSAreaSearch_ExcludeNeighborRegions", mCheckboxExcludeNeighborRegions->get());
+    gSavedSettings.setBOOL("FSAreaSearch_FilterDistance", mCheckboxDistance->get());
+    gSavedSettings.setS32("FSAreaSearch_MinimumDistance", (S32)mSpinDistanceMinValue->get());
+    gSavedSettings.setS32("FSAreaSearch_MaximumDistance", (S32)mSpinDistanceMaxValue->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyMOAP", mCheckboxMoaP->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyReflectionProbes", mCheckboxReflectionProbe->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyCopiable", mCheckboxPermCopy->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyModifiable", mCheckboxPermModify->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyTransferable", mCheckboxPermTransfer->get());
+    gSavedSettings.setBOOL("FSAreaSearch_OnlyCurrentParcel", mCheckboxAgentParcelOnly->get());
+}
+
+//---------------------------------------------------------------------------
+// Options tab
+//---------------------------------------------------------------------------
+
+FSPanelAreaSearchOptions::FSPanelAreaSearchOptions(FSAreaSearch* pointer)
+:   LLPanel(),
+    mFSAreaSearch(pointer)
+{
+    mCommitCallbackRegistrar.add("AreaSearch.DisplayColumn", boost::bind(&FSPanelAreaSearchOptions::onCommitCheckboxDisplayColumn, this, _1, _2));
+}
+
+bool FSPanelAreaSearchOptions::postBuild()
+{
+    // LLCheckBoxCtrl has no on_check (that is a menu-item param), so the checkboxes start at
+    // their XUI initial_value; sync them to the persisted column mask instead.
+    if (FSPanelAreaSearchList* list = mFSAreaSearch ? mFSAreaSearch->getPanelList() : nullptr)
+    {
+        for (const auto& entry : list->mColumnBits)
+        {
+            if (LLCheckBoxCtrl* check = findChild<LLCheckBoxCtrl>("show_" + entry.first))
+            {
+                check->set(list->isColumnVisible(entry.first));
+            }
+        }
+    }
+
+    return LLPanel::postBuild();
+}
+
+void FSPanelAreaSearchOptions::onCommitCheckboxDisplayColumn(LLUICtrl* ctrl, const LLSD& userdata)
+{
+    const std::string& column_name = userdata.asStringRef();
+    if (column_name.empty() || !ctrl)
+    {
+        LL_WARNS("FSAreaSearch") << "Missing action text." << LL_ENDL;
+        return;
+    }
+
+    if (FSPanelAreaSearchList* list = mFSAreaSearch->getPanelList())
+    {
+        list->setColumnVisible(column_name, ctrl->getValue().asBoolean());
+    }
+}
+
+
+//---------------------------------------------------------------------------
+// Advanced tab
+//---------------------------------------------------------------------------
+
+bool FSPanelAreaSearchAdvanced::postBuild()
+{
+    mCheckboxClickTouch = getChild<LLCheckBoxCtrl>("double_click_touch");
+    mCheckboxClickBuy = getChild<LLCheckBoxCtrl>("double_click_buy");
+    mCheckboxClickSit = getChild<LLCheckBoxCtrl>("double_click_sit");
+
+    return LLPanel::postBuild();
 }

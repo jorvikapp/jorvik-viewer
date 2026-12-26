@@ -78,9 +78,9 @@ with:
 ------------------------
 
 Settings, chat logs and caches:  ~/.slipstreamviewer
-Log file:                        ~/.slipstreamviewer/logs/Slipstream.log
+Log file:                        ~/.jorvikviewer/logs/Jorvik.log
 
-Include Slipstream.log (and Slipstream.old from the previous run, if you've
+Include Jorvik.log (and Jorvik.old from the previous run, if you've
 restarted) with any bug report.
 
 A second (third, ...) viewer running at the same time logs to Slipstream-2.log
@@ -99,7 +99,7 @@ A second (third, ...) viewer running at the same time logs to Slipstream-2.log
   frame to the application, which uses libdecor. Slipstream carries its own
   copy in lib/libdecor; the system's (Ubuntu: libdecor-0-0 and
   libdecor-0-plugin-1-gtk) is used when installed. The "Display backend:" lines
-  in Slipstream.log say which one loaded. Choosing X11 in the Display backend
+  in Jorvik.log say which one loaded. Choosing X11 in the Display backend
   preference (or ./slipstream --x11) always gives a frame.
 * Web and media: if web pages, the search / profile / help floaters or
   media on a prim stay blank, or "The following Media Plugin has failed:
@@ -124,7 +124,7 @@ A second (third, ...) viewer running at the same time logs to Slipstream-2.log
         libxkbcommon libxcomposite libxdamage libxrandr alsa-lib pango cairo
 
   The 'slipstream' script checks this at startup and prints the missing
-  libraries. The plugin's own error is also in Slipstream.log (search for
+  libraries. The plugin's own error is also in Jorvik.log (search for
   "could not load").
 * Low frame rate: see https://slipstreamviewer.org/wiki/graphics/
 * Audio problems: the 'slipstream' launch script has an LL_BAD_OPENAL_DRIVER

@@ -3172,7 +3172,7 @@ newui:upload</string></map>
     <key>SlipstreamNearbyChatInput</key>
     <map>
       <key>Comment</key>
-      <string>Nearby chat input: FALSE - Conversations window, TRUE - Slipstream chat bar (bottom-left)</string>
+      <string>Nearby chat input: FALSE - Conversations window, TRUE - Jorvik chat bar (bottom-left)</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -3183,7 +3183,7 @@ newui:upload</string></map>
     <key>CloseChatBarOnReturn</key>
     <map>
       <key>Comment</key>
-      <string>Close the Slipstream chat bar after hitting return</string>
+      <string>Close the Jorvik chat bar after hitting return</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -3216,7 +3216,7 @@ newui:upload</string></map>
     <key>SlipstreamSystemTextCursor</key>
     <map>
       <key>Comment</key>
-      <string>Use the operating system's text cursor (I-beam) over text fields instead of Slipstream's outlined one, which stays readable on light and dark backgrounds.</string>
+      <string>Use the operating system's text cursor (I-beam) over text fields instead of Jorvik's outlined one, which stays readable on light and dark backgrounds.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -4637,7 +4637,7 @@ newui:upload</string></map>
     <key>FirstRunChooserShown</key>
     <map>
       <key>Comment</key>
-      <string>Set once the "Welcome to Slipstream / which viewer did you use before?" window has been shown on this install (#132). It appears only on a fresh install (FirstLoginThisInstall), never for people upgrading; Help &gt; Set up Slipstream like my old viewer opens it again.</string>
+      <string>Set once the "Welcome to Jorvik / which viewer did you use before?" window has been shown on this install (#132). It appears only on a fresh install (FirstLoginThisInstall), never for people upgrading; Help &gt; Set up Jorvik like my old viewer opens it again.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -4670,7 +4670,7 @@ newui:upload</string></map>
     <key>FirstRunViewerChoice</key>
     <map>
       <key>Comment</key>
-      <string>Viewer preset last applied from the welcome window (#132): firestorm, alchemy, blackdragon, secondlife or slipstream (Slipstream's own defaults). Empty: never chosen, skipped, or put back.</string>
+      <string>Viewer preset last applied from the welcome window (#132): firestorm, alchemy, blackdragon, secondlife or slipstream (Jorvik's own defaults). Empty: never chosen, skipped, or put back.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5459,7 +5459,7 @@ newui:upload</string></map>
     <key>SLPoseStudioEditEase</key>
     <map>
       <key>Comment</key>
-      <string>Pose Studio: seconds a bone change eases in over instead of snapping (0 = at once): typed / stepped dial values, spinners, undo / redo. Live drags follow the mouse. Sent with shared poses, so other Slipstream viewers ease the same way.</string>
+      <string>Pose Studio: seconds a bone change eases in over instead of snapping (0 = at once): typed / stepped dial values, spinners, undo / redo. Live drags follow the mouse. Sent with shared poses, so other Jorvik viewers ease the same way.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5690,7 +5690,7 @@ newui:upload</string></map>
     <key>SLLookAtSyncSend</key>
     <map>
       <key>Comment</key>
-      <string>Look-at sync (#902): send where your avatar looks (a direction only) to other Slipstream viewers, so they can turn your mesh body's own neck and head. Off by default. Never sends while LL's "Don't send my Look At target" is on or the AO holds your head. Wears the #Slipstream Helper while on.</string>
+      <string>Look-at sync (#902): send where your avatar looks (a direction only) to other Jorvik viewers, so they can turn your mesh body's own neck and head. Off by default. Never sends while LL's "Don't send my Look At target" is on or the AO holds your head. Wears the #Jorvik Helper while on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5701,7 +5701,7 @@ newui:upload</string></map>
     <key>SLLookAtSyncShow</key>
     <map>
       <key>Comment</key>
-      <string>Look-at sync (#902): show the look-at other Slipstream users send (needs Show poses on)</string>
+      <string>Look-at sync (#902): show the look-at other Jorvik users send (needs Show poses on)</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5723,7 +5723,7 @@ newui:upload</string></map>
     <key>SLBridgeAutoRetry</key>
     <map>
       <key>Comment</key>
-      <string>#Slipstream Helper (#902): retry an unavailable helper on its own (after 30 s, doubling to 5 minutes), not only on a region change or when a feature is switched on again; FIND's timeout counts only time after the avatar and inventory are there; the attach budget resets once the helper is ready. Never retries after you took the helper off, put it in the Trash, or its script failed to compile. Off: the old behaviour.</string>
+      <string>#Jorvik Helper (#902): retry an unavailable helper on its own (after 30 s, doubling to 5 minutes), not only on a region change or when a feature is switched on again; FIND's timeout counts only time after the avatar and inventory are there; the attach budget resets once the helper is ready. Never retries after you took the helper off, put it in the Trash, or its script failed to compile. Off: the old behaviour.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5844,7 +5844,7 @@ newui:upload</string></map>
     <key>SLPoseSyncShare</key>
     <map>
       <key>Comment</key>
-      <string>Pose Studio: show your own pose to other Slipstream users nearby. Wears the #Slipstream Helper while on.</string>
+      <string>Pose Studio: show your own pose to other Jorvik users nearby. Wears the #Jorvik Helper while on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5855,7 +5855,7 @@ newui:upload</string></map>
     <key>SLPosSyncShare</key>
     <map>
       <key>Comment</key>
-      <string>Position sync (#1417): share your avatar's precise drawn position with nearby Slipstream users, so their viewers draw you where yours does (never more than 2 m from where the region has you; visual only). Off (the default while the feature is tuned), or while RLV hides your location, nothing is sent. Receiving is SLPosSyncReceive.</string>
+      <string>Position sync (#1417): share your avatar's precise drawn position with nearby Jorvik users, so their viewers draw you where yours does (never more than 2 m from where the region has you; visual only). Off (the default while the feature is tuned), or while RLV hides your location, nothing is sent. Receiving is SLPosSyncReceive.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5866,7 +5866,7 @@ newui:upload</string></map>
     <key>SLPosSyncReceive</key>
     <map>
       <key>Comment</key>
-      <string>Position sync (#1417): draw nearby Slipstream users where their own viewers draw them, from the precise positions they share (never more than 2 m from where the region has them; visual only). Off by default while the feature is tuned: nothing is asked for or used, and avatars already followed ease back to the region's position.</string>
+      <string>Position sync (#1417): draw nearby Jorvik users where their own viewers draw them, from the precise positions they share (never more than 2 m from where the region has them; visual only). Off by default while the feature is tuned: nothing is asked for or used, and avatars already followed ease back to the region's position.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5877,7 +5877,7 @@ newui:upload</string></map>
     <key>SLPoseSyncShowOthers</key>
     <map>
       <key>Comment</key>
-      <string>Pose Studio: show poses that other Slipstream users share. Wears the #Slipstream Helper while on.</string>
+      <string>Pose Studio: show poses that other Jorvik users share. Wears the #Jorvik Helper while on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -5888,7 +5888,7 @@ newui:upload</string></map>
     <key>SLPoseSyncReceiveSmoothMs</key>
     <map>
       <key>Comment</key>
-      <string>Pose Studio: milliseconds a shared pose change without its own ease-in (a dial edit) is smoothed over when it arrives from another Slipstream user. Pose loads and sequence steps ease in over the sender's ease-in time instead. 0 = apply at once.</string>
+      <string>Pose Studio: milliseconds a shared pose change without its own ease-in (a dial edit) is smoothed over when it arrives from another Jorvik user. Pose loads and sequence steps ease in over the sender's ease-in time instead. 0 = apply at once.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -6141,7 +6141,7 @@ newui:upload</string></map>
     <key>HelpWelcomeShown</key>
     <map>
       <key>Comment</key>
-      <string>Set once the one-time "New to Slipstream?" help notice has been shown after the first login on this install (#420)</string>
+      <string>Set once the one-time "New to Jorvik?" help notice has been shown after the first login on this install (#420)</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -11922,7 +11922,7 @@ newui:upload</string></map>
   <key>RenderVKVramShare</key>
   <map>
     <key>Comment</key>
-    <string>Vulkan (#403): share the GPU with other Slipstream viewers running on it. Each viewer publishes its video memory use to a small file in the user app dir (vram_peers) and sizes its own automatic budget to a fair share of the card, borrowing room the others don't use and giving it back when they need it. Temporary and automatic: no setting is changed. Off = each viewer sizes itself from the OS budget alone (on Windows that lets two viewers oversubscribe the card and page).</string>
+    <string>Vulkan (#403): share the GPU with other Jorvik viewers running on it. Each viewer publishes its video memory use to a small file in the user app dir (vram_peers) and sizes its own automatic budget to a fair share of the card, borrowing room the others don't use and giving it back when they need it. Temporary and automatic: no setting is changed. Off = each viewer sizes itself from the OS budget alone (on Windows that lets two viewers oversubscribe the card and page).</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -11955,7 +11955,7 @@ newui:upload</string></map>
   <key>RenderVKDeviceSelect</key>
   <map>
     <key>Comment</key>
-    <string>Which graphics card Slipstream renders on: "auto" (default: the most capable type that meets the requirements -- discrete, then integrated) or the stable id of a Vulkan device as listed in Preferences > Graphics > Advanced (the device UUID, or vendor-device id when the driver reports none). If the chosen card is missing or does not meet the requirements Slipstream falls back to Automatic for that run and tells you; the setting is kept. Requires a restart</string>
+    <string>Which graphics card Jorvik renders on: "auto" (default: the most capable type that meets the requirements -- discrete, then integrated) or the stable id of a Vulkan device as listed in Preferences > Graphics > Advanced (the device UUID, or vendor-device id when the driver reports none). If the chosen card is missing or does not meet the requirements Jorvik falls back to Automatic for that run and tells you; the setting is kept. Requires a restart</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -14719,7 +14719,7 @@ newui:upload</string></map>
   <key>SlipstreamDriverCheck</key>
   <map>
     <key>Comment</key>
-    <string>At startup, warn in plain language when Slipstream is running on something that is not the computer's real graphics driver (a translation layer such as Microsoft's Direct3D 12 "Dozen", a software renderer, an integrated GPU while a discrete one exists, a discrete GPU without a working Vulkan driver). The warning always offers Continue anyway. FALSE skips the dialog (the check is still logged). Applies at the next start</string>
+    <string>At startup, warn in plain language when Jorvik is running on something that is not the computer's real graphics driver (a translation layer such as Microsoft's Direct3D 12 "Dozen", a software renderer, an integrated GPU while a discrete one exists, a discrete GPU without a working Vulkan driver). The warning always offers Continue anyway. FALSE skips the dialog (the check is still logged). Applies at the next start</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -15049,7 +15049,7 @@ newui:upload</string></map>
   <key>RenderVKSelectionStyle</key>
   <map>
     <key>Comment</key>
-    <string>How the edit selection is drawn (Preferences > Building; ported from GunMetal-DX). 0 Classic: LL's silhouette for prims and sculpties, Firestorm's softer wireframe for mesh, rigged mesh, avatars and trees. 1 Outline: a screen-space outline of everything (outer contour and visible face edges). 2 Wireframe: every triangle edge of everything (Slipstream's original look).</string>
+    <string>How the edit selection is drawn (Preferences > Building; ported from GunMetal-DX). 0 Classic: LL's silhouette for prims and sculpties, Firestorm's softer wireframe for mesh, rigged mesh, avatars and trees. 1 Outline: a screen-space outline of everything (outer contour and visible face edges). 2 Wireframe: every triangle edge of everything (Jorvik's original look).</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -15148,7 +15148,7 @@ newui:upload</string></map>
   <key>VKKeepCrashLogs</key>
   <map>
     <key>Comment</key>
-    <string>When the previous session did not end cleanly, keep its log as logs/Slipstream-crash-*.log and retain this many (0 = do not keep) (#700)</string>
+    <string>When the previous session did not end cleanly, keep its log as logs/Jorvik-crash-*.log and retain this many (0 = do not keep) (#700)</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -16599,7 +16599,7 @@ newui:upload</string></map>
   <key>BenchRoot</key>
   <map>
     <key>Comment</key>
-    <string>Render benchmark (#1304): root of captures, paths and reports (empty = ~/.slipstreamviewer/bench). Never inside a source checkout.</string>
+    <string>Render benchmark (#1304): root of captures, paths and reports (empty = ~/.jorvikviewer/bench). Never inside a source checkout.</string>
     <key>Persist</key>
     <integer>0</integer>
     <key>Type</key>
@@ -20780,7 +20780,7 @@ newui:upload</string></map>
   <key>RenderVKDlssShimPath</key>
   <map>
     <key>Comment</key>
-    <string>#870 / #962: folder holding the user-built DLSS shim (libslipstream_ngx.so / slipstream_ngx.dll) and NVIDIA's feature libraries (Super Resolution: libnvidia-ngx-dlss.so.* / nvngx_dlss.dll; Ray Reconstruction: libnvidia-ngx-dlssd.so.* / nvngx_dlssd.dll; either or both), or the shim's full path. Empty = the "dlss" folder in the viewer's user data folder (~/.slipstreamviewer/dlss, %APPDATA%\SlipstreamViewer\dlss; where contrib/ngxshim/build.sh installs), then the viewer's own library folder. Restart required.</string>
+    <string>#870 / #962: folder holding the user-built DLSS shim (libslipstream_ngx.so / slipstream_ngx.dll) and NVIDIA's feature libraries (Super Resolution: libnvidia-ngx-dlss.so.* / nvngx_dlss.dll; Ray Reconstruction: libnvidia-ngx-dlssd.so.* / nvngx_dlssd.dll; either or both), or the shim's full path. Empty = the "dlss" folder in the viewer's user data folder (~/.jorvikviewer/dlss, %APPDATA%\SlipstreamViewer\dlss; where contrib/ngxshim/build.sh installs), then the viewer's own library folder. Restart required.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -24307,7 +24307,7 @@ newui:upload</string></map>
   <key>RenderVKDebugSimulateDeviceLost</key>
   <map>
     <key>Comment</key>
-    <string>Vulkan testing aid (#135): simulate a graphics device loss without touching the driver. 1 = the next queue submit, 2 = the next fence / semaphore wait, 3 = the next present reports VK_ERROR_DEVICE_LOST (the work is not submitted / presented). Runs the whole device-lost path: the report in the log and logs/slipstream_gpu_lost.txt, then the in-session recovery (#1547; RenderVKDeviceLossRecovery 0: the message box, the logout and clean exit, and the next launch's notice). One-shot: resets to 0. Not persisted.</string>
+    <string>Vulkan testing aid (#135): simulate a graphics device loss without touching the driver. 1 = the next queue submit, 2 = the next fence / semaphore wait, 3 = the next present reports VK_ERROR_DEVICE_LOST (the work is not submitted / presented). Runs the whole device-lost path: the report in the log and logs/jorvik_gpu_lost.txt, then the in-session recovery (#1547; RenderVKDeviceLossRecovery 0: the message box, the logout and clean exit, and the next launch's notice). One-shot: resets to 0. Not persisted.</string>
     <key>Persist</key>
     <integer>0</integer>
     <key>Type</key>
@@ -26918,6 +26918,281 @@ newui:upload</string></map>
       <key>Value</key>
       <integer>1</integer>
     </map>
+    <key>FSAreaSearchAdvanced</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search: show the advanced tabs</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_ExcludeAttachments</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: leave out worn attachments</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSAreaSearch_ExcludeChildPrims</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: list only linkset roots (child prims have no land impact of their own)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSAreaSearch_ExcludeNeighborRegions</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: leave out objects in neighbouring regions</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>1</integer>
+    </map>
+    <key>FSAreaSearch_ExcludePhysical</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: leave out physical objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_ExcludeReflectionProbes</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: leave out reflection probes</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_ExcludeTemporary</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: leave out temporary objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_FilterDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: limit by distance</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_FilterForSale</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: limit by sale price</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyAttachments</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only attachments objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyCopiable</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only copiable objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyCurrentParcel</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only currentparcel objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyLocked</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only locked objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyMOAP</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only moap objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyModifiable</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only modifiable objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyPhantom</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only phantom objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyPhysical</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only physical objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyReflectionProbes</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only reflectionprobes objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyTemporary</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only temporary objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_OnlyTransferable</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: only transferable objects</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_MinimumDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: minimum distance (m)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_MaximumDistance</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: maximum distance (m)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>9999</integer>
+    </map>
+    <key>FSAreaSearch_MinimumPrice</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: minimum sale price (L$)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
+    <key>FSAreaSearch_MaximumPrice</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: maximum sale price (L$)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>S32</string>
+      <key>Value</key>
+      <integer>999999</integer>
+    </map>
+    <key>FSAreaSearch_ClickAction</key>
+    <map>
+      <key>Comment</key>
+      <string>Area Search filter: click action (blank = any)</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>LLSD</string>
+      <key>Value</key>
+      <string>blank</string>
+    </map>
     <key>FSAreaSearchColumnConfig</key>
     <map>
       <key>Comment</key>
@@ -26927,18 +27202,7 @@ newui:upload</string></map>
       <key>Type</key>
       <string>U32</string>
       <key>Value</key>
-      <integer>115</integer>
-    </map>
-    <key>SlipstreamAreaSearchState</key>
-    <map>
-      <key>Comment</key>
-      <string>Area Search (#1321): where it looks (scope, radius), the search field and regex choice, each filter's Any / Only / Hide, the price and click-action filters, whether More filters is open, and the double-click extras.</string>
-      <key>Persist</key>
-      <integer>1</integer>
-      <key>Type</key>
-      <string>LLSD</string>
-      <key>Value</key>
-      <map/>
+      <integer>1023</integer>
     </map>
     <key>ScriptDialogLimitations</key>
     <map>
@@ -29998,7 +30262,7 @@ newui:upload</string></map>
     <key>UpdateCheckEnabled</key>
     <map>
       <key>Comment</key>
-      <string>Check slipstreamviewer.org for a newer Slipstream once a day while logged in (#293). Test builds never check on their own.</string>
+      <string>Check slipstreamviewer.org for a newer Jorvik once a day while logged in (#293). Test builds never check on their own.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -30086,7 +30350,7 @@ newui:upload</string></map>
     <key>UpdaterShowReleaseNotes</key>
     <map>
         <key>Comment</key>
-        <string>On the first launch of a new version, open its release notes in a web floater: the update feed's notes_url when the feed describes the running build, else https://slipstreamviewer.org/releases.html (#423).</string>
+        <string>On the first launch of a new version, open its release notes in a web floater: the update feed's notes_url when the feed describes the running build, else https://github.com/jorvikapp/jorvik-viewer/releases (#423).</string>
         <key>Persist</key>
         <integer>1</integer>
         <key>Type</key>
@@ -30218,7 +30482,7 @@ newui:upload</string></map>
     <key>EnvironmentPersistAcrossLogin</key>
     <map>
       <key>Comment</key>
-      <string>Keep your own (local) environment -- the sky / water / day cycle chosen in Quick Preferences, World > Environment or My Environments -- across sessions, instead of starting each login with the region's environment. Default on in Slipstream (a user report: a sky chosen in Quick Preferences did not come back); choosing Region default clears it.</string>
+      <string>Keep your own (local) environment -- the sky / water / day cycle chosen in Quick Preferences, World > Environment or My Environments -- across sessions, instead of starting each login with the region's environment. Default on in Jorvik (a user report: a sky chosen in Quick Preferences did not come back); choosing Region default clears it.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -33673,7 +33937,7 @@ newui:upload</string></map>
   <key>SlipstreamChatCommandBareWords</key>
   <map>
       <key>Comment</key>
-      <string>Also accept the bare command words, typed as the first word of a line without a slash (case-sensitive): tp2cam, dd, gth, flr, gtp, tph, rezplat, calc, mapto, clrchat, cao, rolld, tp2, offertp, key2name, trkpos, cpcampos, pstcampos, bw. Each runs the Slipstream command it stands for, unless that command is switched off (no word) or another command has the word. As with the slash words, a line whose arguments the command doesn't take (missing, extra or not parsing) is sent as chat. When off, only the Slipstream words work.</string>
+      <string>Also accept the bare command words, typed as the first word of a line without a slash (case-sensitive): tp2cam, dd, gth, flr, gtp, tph, rezplat, calc, mapto, clrchat, cao, rolld, tp2, offertp, key2name, trkpos, cpcampos, pstcampos, bw. Each runs the Jorvik command it stands for, unless that command is switched off (no word) or another command has the word. As with the slash words, a line whose arguments the command doesn't take (missing, extra or not parsing) is sent as chat. When off, only the Jorvik words work.</string>
       <key>Persist</key>
       <integer>0</integer>
       <key>Type</key>
@@ -34764,7 +35028,7 @@ newui:upload</string></map>
   <key>SlipstreamVRBodyShare</key>
   <map>
     <key>Comment</key>
-    <string>VR (#1584): other Slipstream users with the helper see your VR body (the bones the body tracking, arms and neck drive) through Pose Studio sharing (needs SLPoseSyncShare). Sent only when bones move past a small deadband, at most 4 lines a second.</string>
+    <string>VR (#1584): other Jorvik users with the helper see your VR body (the bones the body tracking, arms and neck drive) through Pose Studio sharing (needs SLPoseSyncShare). Sent only when bones move past a small deadband, at most 4 lines a second.</string>
     <key>Persist</key>
     <integer>1</integer>
     <key>Type</key>
@@ -35731,7 +35995,7 @@ newui:upload</string></map>
         <key>SLFxActivePreset</key>
         <map>
             <key>Comment</key>
-            <string>Effects: the active ReShade preset, a file name without .ini in ~/.slipstreamviewer/fx/presets. Changing it loads that preset; edits are written back to it when SLFxAutoSavePreset is on. A name with no file yet is created on the first save.</string>
+            <string>Effects: the active ReShade preset, a file name without .ini in ~/.jorvikviewer/fx/presets. Changing it loads that preset; edits are written back to it when SLFxAutoSavePreset is on. A name with no file yet is created on the first save.</string>
             <key>Persist</key>
             <integer>1</integer>
             <key>Type</key>
@@ -38594,13 +38858,13 @@ newui:upload</string></map>
         <key>ConversationsShowContacts</key>
         <map>
             <key>Comment</key>
-            <string>Show a Contacts entry (the Contacts tab, expanding to your friends, online first) pinned at the top of the Conversations list. Slipstream; after Firestorm's Contacts tab.</string>
+            <string>Show a Contacts entry (the Contacts tab, expanding to your friends, online first) pinned at the top of the Conversations list. Jorvik; after Firestorm's Contacts tab.</string>
             <key>Persist</key>
             <integer>1</integer>
             <key>Type</key>
             <string>Boolean</string>
             <key>Value</key>
-            <integer>1</integer>
+            <integer>0</integer>
         </map>
         <key>ContactsInConversations</key>
         <map>
@@ -39323,7 +39587,7 @@ newui:upload</string></map>
   <key>FSKillFeedEnabled</key>
   <map>
       <key>Comment</key>
-      <string>Kill feed: listen to the region combat log (Combat 2.0) through the #Slipstream Helper (CombatFX) and show kills as a screen overlay. The helper is worn only while this is on.</string>
+      <string>Kill feed: listen to the region combat log (Combat 2.0) through the #Jorvik Helper (CombatFX) and show kills as a screen overlay. The helper is worn only while this is on.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -39389,7 +39653,7 @@ newui:upload</string></map>
   <key>FSHitMarkerEnabled</key>
   <map>
       <key>Comment</key>
-      <string>Show a hitmarker flash and hit report for your outgoing combat damage (Combat 2.0). Wears the #Slipstream Helper (CombatFX) while on, which forwards only your own hits and kills from the region combat log</string>
+      <string>Show a hitmarker flash and hit report for your outgoing combat damage (Combat 2.0). Wears the #Jorvik Helper (CombatFX) while on, which forwards only your own hits and kills from the region combat log</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -39466,7 +39730,7 @@ newui:upload</string></map>
   <key>SLMapShareShow</key>
   <map>
       <key>Comment</key>
-      <string>CombatFX pings (gmdxmapshare.h): draw the pings that people in your region send you through their #Slipstream (or GunMetal-DX) Helper, over the world and on the maps; those object chat lines are then hidden. Only from the members of the groups you send to (your worn group while SLMapShareMyGroup) and people in SLMapShareTargetPeople, never from someone in SLMapShareBlocked or muted. Off: they stay plain chat text.</string>
+      <string>CombatFX pings (gmdxmapshare.h): draw the pings that people in your region send you through their #Jorvik (or GunMetal-DX) Helper, over the world and on the maps; those object chat lines are then hidden. Only from the members of the groups you send to (your worn group while SLMapShareMyGroup) and people in SLMapShareTargetPeople, never from someone in SLMapShareBlocked or muted. Off: they stay plain chat text.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>
@@ -39477,7 +39741,7 @@ newui:upload</string></map>
   <key>SLMapShareSend</key>
   <map>
       <key>Comment</key>
-      <string>CombatFX pings can be sent (gmdxmapshare.h): the #Slipstream Helper is worn while this and CombatFX are on, and says each ping privately (llRegionSayTo) to the people you send to who are in your region; nobody outside your region ever gets one. Off: nothing can be sent. Receiving needs no helper.</string>
+      <string>CombatFX pings can be sent (gmdxmapshare.h): the #Jorvik Helper is worn while this and CombatFX are on, and says each ping privately (llRegionSayTo) to the people you send to who are in your region; nobody outside your region ever gets one. Off: nothing can be sent. Receiving needs no helper.</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>Type</key>

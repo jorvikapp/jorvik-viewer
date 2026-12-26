@@ -719,7 +719,7 @@ std::string pulseServerInfo()
         std::string text;
     } out;
     std::string result = "no PulseAudio-protocol server";
-    pa_context* ctx = f_pa_context_new(f_pa_mainloop_get_api(ml), "Slipstream audio probe");
+    pa_context* ctx = f_pa_context_new(f_pa_mainloop_get_api(ml), "Jorvik audio probe");
     if (ctx && f_pa_context_connect(ctx, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) >= 0)
     {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);

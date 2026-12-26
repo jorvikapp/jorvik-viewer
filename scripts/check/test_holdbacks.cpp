@@ -154,7 +154,7 @@ int main()
         expect(ssholds::budgetLine(b).find("Maximum video memory") != std::string::npos, "the user's cap is named");
         b.userCap = 0;
         b.peers = 1;
-        expect(ssholds::budgetLine(b).find("Slipstream viewer") != std::string::npos, "other viewers are named");
+        expect(ssholds::budgetLine(b).find("Jorvik viewer") != std::string::npos, "other viewers are named");
         b.peers = 0;
         b.osBudget = 23.5 * gb;
         expect(ssholds::budgetLine(b).find("Other applications") == std::string::npos, "a full grant blames nobody");

@@ -249,7 +249,7 @@ bool LLVRBodyMap::exportFile(const std::string& path, std::string& err)
         err = "cannot write " + path;
         return false;
     }
-    f << "# Slipstream VR body mapping (#1592): role <role> <joint|-> <tracked|animation|off>\n" << sb::toText(sM.profile);
+    f << "# Jorvik VR body mapping (#1592): role <role> <joint|-> <tracked|animation|off>\n" << sb::toText(sM.profile);
     f.close();
     LL_INFOS("VRBody") << "body mapping exported (" << sM.profile.id << ")" << LL_ENDL;
     return true;

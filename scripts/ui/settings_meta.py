@@ -11,7 +11,6 @@ ROOTS = [
  ('about', 'floater_about.xml', 'About', 'Version and system'),
  ('settings_debug', 'floater_settings_debug.xml', 'Advanced / Debug', 'Internal settings'),
  ('report_bug', 'floater_report_bug.xml', 'Logs & Reports', 'Report a problem'),
- ('sl_telemetry', 'floater_sl_telemetry.xml', 'Logs & Reports', 'Usage statistics'),
 ]
 GROUPS = {'preferences': 'Graphics quick settings', 'settings': 'Graphics quick settings', 'autoadjustments': 'Auto tuning',
           'nearby': 'Nearby avatars', 'complexity': 'Avatar complexity', 'huds': 'HUDs', 'timings': 'Capture'}
@@ -38,11 +37,11 @@ def inventory(root, xui):
                 row_group='Statistics / '+ ' / '.join(trail[1:])
             # Text is retained as read-only original output (statuses, definitions, consent).
             special_text = node.tag=='text' and name and node.get('visible','true')!='false'
-            if node.tag in KINDS or node.get('control_name') or special_text or (owner=='about' and name=='discord_icon'):
+            if node.tag in KINDS or node.get('control_name') or special_text or (owner=='about' and name=='jorvik_icon'):
                 binding=node.get('control_name','')
                 label=node.get('label') or name.replace('_',' ').strip().capitalize() or node.tag
                 if node.tag == 'text': label=' '.join((node.text or '').split()) or label
-                labels={'target_fps':'Target frame rate','TuningFPSStrategy':'Tuning strategy','draw_distance':'Draw distance','render_volume_lod':'Object detail','graphics_quality':'Graphics quality','ShadowDetail':'Shadows','TransparentWater':'Transparent water','RenderAvatarMaxART':'Avatar render budget','vsync':'Vertical sync','support_editor':'Version and system information','tpv_names':'Other viewers','licenses_editor':'Open-source licenses','discord_icon':'Community server','summary':'Summary','boolean_combo':'Boolean value','val_text':'Text value','comment_text':'Setting description','val_spinner_1':'Component 1','val_spinner_2':'Component 2','val_spinner_3':'Component 3','val_spinner_4':'Component 4'}
+                labels={'target_fps':'Target frame rate','TuningFPSStrategy':'Tuning strategy','draw_distance':'Draw distance','render_volume_lod':'Object detail','graphics_quality':'Graphics quality','ShadowDetail':'Shadows','TransparentWater':'Transparent water','RenderAvatarMaxART':'Avatar render budget','vsync':'Vertical sync','support_editor':'Version and system information','tpv_names':'Other viewers','licenses_editor':'Open-source licenses','jorvik_icon':'Jorvik chat','summary':'Summary','boolean_combo':'Boolean value','val_text':'Text value','comment_text':'Setting description','val_spinner_1':'Component 1','val_spinner_2':'Component 2','val_spinner_3':'Component 3','val_spinner_4':'Component 4'}
                 label=labels.get(name,label)
                 rows.append(dict(file=filename,name=node.get('name',''),kind=node.tag,label=label,binding=binding,
                     scope='global' if binding else 'action',area=area,group=row_group,owner=owner,

@@ -2110,7 +2110,9 @@ set(viewer_HEADER_FILES
     llviewerstats.h
     llviewerstatsrecorder.h
     llviewertexlayer.h
+    jvhypergrid.h
     jvlocalbake.h
+    jvprofilenotes.h
     llviewertexteditor.h
     llviewertexture.h
     llviewertextureanim.h

@@ -552,12 +552,12 @@ WorkQueue gMainloopWork("mainloop", 1024*1024);
 // Internal globals... that should be removed.
 static std::string gArgs;
 const int MAX_MARKER_LENGTH = 1024;
-const std::string MARKER_FILE_NAME("Slipstream.exec_marker");
-const std::string START_MARKER_FILE_NAME("Slipstream.start_marker");
+const std::string MARKER_FILE_NAME("Jorvik.exec_marker");
+const std::string START_MARKER_FILE_NAME("Jorvik.start_marker");
 // --vr was on this command line (the VR start guard never overrides it).
 static bool sVrOnCommandLine = false;
-const std::string ERROR_MARKER_FILE_NAME("Slipstream.error_marker");
-const std::string LOGOUT_MARKER_FILE_NAME("Slipstream.logout_marker");
+const std::string ERROR_MARKER_FILE_NAME("Jorvik.error_marker");
+const std::string LOGOUT_MARKER_FILE_NAME("Jorvik.logout_marker");
 static std::string gLaunchFileOnQuit;
 
 // Used on Win32 for other apps to identify our window (eg, win_setup)
@@ -1042,7 +1042,7 @@ static void exitGraphicsUnsupported(const std::string& text)
     {
         LLAppViewer::instance()->removeMarkerFiles();
     }
-    LL_WARNS("Vulkan") << "Exiting: this computer's graphics do not meet Slipstream's requirements "
+    LL_WARNS("Vulkan") << "Exiting: this computer's graphics do not meet Jorvik's requirements "
                        << "(clean exit, not a crash)" << LL_ENDL;
     _exit(0);
 }
@@ -4545,7 +4545,7 @@ void slipstreamApplyLogVerbosity()
 // vkgfx detects the loss at every point it can surface (vk_common.h: submits on both
 // queues, fence / timeline waits, wait-idle, query results, acquire / present, VK_CHECK)
 // and calls vk_device_lost_handler ONCE, on whichever thread saw it. The handler only
-// writes diagnostics (one delimited block in the log + logs/slipstream_gpu_lost.txt,
+// writes diagnostics (one delimited block in the log + logs/jorvik_gpu_lost.txt,
 // which also marks the exit for the next launch); vkgfx is already refusing GPU work.
 // The main loop then calls onGraphicsDeviceLost(): message box (Restart / Quit), logout,
 // forceQuit -> the normal cleanup() (settings saved, markers removed: a clean exit, not
@@ -4557,7 +4557,7 @@ namespace
 std::string gpuLostFileName(bool last)
 {
     const S32 slot = LLAppViewer::instance() ? LLAppViewer::instance()->getInstanceSlot() : 1;
-    const char* base = last ? "slipstream_gpu_lost_last" : "slipstream_gpu_lost";
+    const char* base = last ? "jorvik_gpu_lost_last" : "jorvik_gpu_lost";
     return slot > 1 ? llformat("%s-%d.txt", base, slot) : std::string(base) + ".txt";
 }
 std::mutex sGpuLostMutex;
@@ -4661,11 +4661,11 @@ void gpuLostAppState()   // sGpuLostMutex held
 // background, and a box owned by it can stay hidden behind other windows.
 bool gpuLostAskRestart()
 {
-    const std::string title = "Slipstream: the graphics driver stopped responding";
+    const std::string title = "Jorvik: the graphics driver stopped responding";
     const std::string text =
-        "Slipstream lost contact with the graphics card: the graphics driver stopped responding "
+        "Jorvik lost contact with the graphics card: the graphics driver stopped responding "
         "or was reset (on Windows: \"Display driver stopped responding and has recovered\").\n\n"
-        "Slipstream cannot draw anything more in this session, so it will log out and close.\n\n"
+        "Jorvik cannot draw anything more in this session, so it will log out and close.\n\n"
         "Likely causes, and what usually helps:\n"
         "- An out-of-date or faulty graphics driver: install the latest driver from NVIDIA, AMD or Intel.\n"
         "- Settings too heavy for the graphics card: lower the graphics quality, turn off ray tracing "
@@ -4682,7 +4682,7 @@ bool gpuLostAskRestart()
         win->beforeDialog();
     }
     const SDL_MessageBoxButtonData buttons[2] = {
-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart Slipstream"},
+        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Restart Jorvik"},
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Quit"}};
     SDL_MessageBoxData data{};
     data.flags = SDL_MESSAGEBOX_ERROR;
@@ -4789,7 +4789,7 @@ void onGpuLostSafeSettings(const LLSD& notification, const LLSD& response)
     LL_INFOS("Vulkan") << "Previous session's graphics device loss: safer settings applied:" << list << LL_ENDL;
     LLSD args;
     args["CHANGES"] = list.empty() ? std::string("\n(nothing needed changing)") : list;
-    args["RESTART"] = restart ? std::string("Restart Slipstream for ray tracing / the async compute queue to change.")
+    args["RESTART"] = restart ? std::string("Restart Jorvik for ray tracing / the async compute queue to change.")
                               : std::string("");
     LLNotificationsUtil::add("VKGpuLostSafeSettingsApplied", args);
 }
@@ -4870,10 +4870,10 @@ static void vk_device_lost_handler(const char* call, VkResult result, const char
     // (the log keeps every line).
     if (sGpuLostText.size() > (1u << 20))
     {
-        const size_t cut = sGpuLostText.find("==================== SLIPSTREAM: GRAPHICS DEVICE LOST", sGpuLostText.size() / 2);
+        const size_t cut = sGpuLostText.find("==================== JORVIK: GRAPHICS DEVICE LOST", sGpuLostText.size() / 2);
         if (cut != std::string::npos) sGpuLostText.erase(0, cut);
     }
-    gpuLostLine("==================== SLIPSTREAM: GRAPHICS DEVICE LOST ====================");
+    gpuLostLine("==================== JORVIK: GRAPHICS DEVICE LOST ====================");
     gpuLostLine(llformat("What: %s returned %s (%d)%s", call ? call : "?", vkResultString(result), (int)result,
                          result == VK_TIMEOUT ? " -- GPU hang: no progress for 60 s" :
                          result == VK_ERROR_SURFACE_LOST_KHR ? " -- the window's Vulkan surface was lost" : ""));
@@ -4933,8 +4933,8 @@ static std::atomic<bool> sVkOomExitStarted{false};
                        << ":" << line << " (" << (main_thread ? "main" : "worker")
                        << " thread); closing with a message (clean exit, not a crash)" << LL_ENDL;
     if (app) app->createErrorMarker(LAST_EXEC_BAD_ALLOC);
-    const std::string title = "Slipstream: out of graphics memory";
-    std::string text = std::string("Slipstream ran out of ") + (host ? "memory" : "graphics memory (VRAM)") +
+    const std::string title = "Jorvik: out of graphics memory";
+    std::string text = std::string("Jorvik ran out of ") + (host ? "memory" : "graphics memory (VRAM)") +
         " and has to close.\n\n"
         "What usually helps:\n"
         "- Close other programs that use the graphics card: games, video or streaming tools, "
@@ -10199,7 +10199,7 @@ void displayVulkanUI()
             {
                 LLSD args;
                 args["MESSAGE"] = llformat("The graphics driver ran out of memory while preparing shaders (%u could not "
-                                           "be built). Slipstream kept running, but some visual effects or surfaces may "
+                                           "be built). Jorvik kept running, but some visual effects or surfaces may "
                                            "be missing this session.\n\nRestarting the viewer usually fixes this: the "
                                            "shaders built so far are kept. Closing other memory-hungry programs helps.",
                                            pipe_failed);
@@ -11566,7 +11566,7 @@ static void keepCrashLog(const std::string& old_log)
 #endif
     char stamp[32];
     strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
-    const std::string name = std::string("Slipstream-crash-") + stamp + ".log";
+    const std::string name = std::string("Jorvik-crash-") + stamp + ".log";
     const std::string dest = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, name);
     if (!LLFile::isfile(dest) && !LLFile::copy(old_log, dest))
     {
@@ -11577,7 +11577,7 @@ static void keepCrashLog(const std::string& old_log)
                            << (gLastExecDeviceLost ? ", graphics device lost" : "")
                            << "): its log is kept as " << name << LL_ENDL;
     std::vector<std::string> kept;   // names sort by time
-    LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "Slipstream-crash-*.log");
+    LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "Jorvik-crash-*.log");
     std::string found;
     while (iter.next(found)) kept.push_back(found);
     std::sort(kept.begin(), kept.end());
@@ -11748,7 +11748,7 @@ void LLAppViewer::processMarkerFiles()
 
 std::string LLAppViewer::getInstanceLogBaseName() const
 {
-    return mInstanceSlot > 1 ? llformat("Slipstream-%d", mInstanceSlot) : std::string("Slipstream");
+    return mInstanceSlot > 1 ? llformat("Jorvik-%d", mInstanceSlot) : std::string("Jorvik");
 }
 
 std::string LLAppViewer::getLogFilePath() const
@@ -11769,7 +11769,7 @@ void LLAppViewer::acquireInstanceSlot()
     mInstanceSlot = 0;
     for (S32 slot = 2; slot <= MAX_INSTANCE_SLOTS; ++slot)
     {
-        const std::string name = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, llformat("Slipstream-%d.instance_lock", slot));
+        const std::string name = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, llformat("Jorvik-%d.instance_lock", slot));
         if (mInstanceSlotFile.open(name, LL_APR_WB) != APR_SUCCESS || !mInstanceSlotFile.getFileHandle())
         {
             mInstanceSlotFile.close();

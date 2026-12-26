@@ -60,6 +60,7 @@ public:
     void            setAvatarObject(LLVOAvatarSelf *avatar);
     void            createStandardWearables();
     void            cleanup();
+    void            openForLogin() { mInventoryClosed = false; } // Jorvik: see LLAppearanceMgr::openForLogin()
     void            dump();
 
     // LLInitClass interface

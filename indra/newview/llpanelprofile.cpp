@@ -1980,8 +1980,15 @@ void LLPanelProfileNotes::onSetNotesDirty()
 
 void LLPanelProfileNotes::onSaveNotesChanges()
 {
-    mCurrentNotes = mNotesEditor->getValue().asString();
-    saveAgentUserInfoCoro("notes", mCurrentNotes);
+    const std::string notes = mNotesEditor->getValue().asString();
+    if (!saveAgentUserInfoCoro("notes", notes))
+    {
+        LLSD args;
+        args["MESSAGE"] = LLTrans::getString("NotesNotSaved");
+        LLNotificationsUtil::add("GenericAlert", args);
+        return; // still unsaved, so Save stays on
+    }
+    mCurrentNotes = notes;
 
     mSaveChanges->setEnabled(false);
     mDiscardChanges->setEnabled(false);
@@ -2064,6 +2071,9 @@ void LLPanelProfile::onOpen(const LLSD& key)
     mPanelClassifieds   = findChild<LLPanelProfileClassifieds>(PANEL_CLASSIFIEDS);
     mPanelFirstlife     = findChild<LLPanelProfileFirstLife>(PANEL_FIRSTLIFE);
     mPanelNotes         = findChild<LLPanelProfileNotes>(PANEL_NOTES);
+
+    // The feed is a web page that most OpenSim grids do not have.
+    mTabContainer->setTabVisibility(mPanelWeb, !getProfileURL(std::string()).empty());
 
     mPanelSecondlife->onOpen(avatar_id);
     mPanelWeb->onOpen(avatar_id);

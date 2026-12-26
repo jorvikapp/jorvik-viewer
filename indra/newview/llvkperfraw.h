@@ -197,7 +197,7 @@ inline void csvName(std::ostream& out, const Column& c)
 }
 inline void writeCsv(std::ostream& out, const Arena& arena)
 {
-    out << "# Slipstream raw frame timings format 1; ms except monotonic_s\n"
+    out << "# Jorvik raw frame timings format 1; ms except monotonic_s\n"
         << "# CPU inclusive raw sections; CPU split excludes waits/present/sleep; queues overlap\n"
         << "# Blank = absent; frame_id is recording boundary serial, not harvest serial\n"
         << "# capacity=" << arena.capacity << " rows=" << arena.rowsUsed

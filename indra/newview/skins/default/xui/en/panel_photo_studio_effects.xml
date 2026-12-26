@@ -5,7 +5,7 @@ A Photo Studio section ("Effects" in a panel's dropdown), built by
 SLPanelPhotoStudioEffects.
 
 Top to bottom: the master switch, the preset bar (ReShade .ini presets in
-~/.slipstreamviewer/fx/presets), the technique list (tick to enable, arrows to
+~/.jorvikviewer/fx/presets), the technique list (tick to enable, arrows to
 reorder, GPU time per technique), and the selected effect's controls, which
 are made from the effect's own annotations when it is selected (fx_controls is
 filled in code; nothing in it is declared here).

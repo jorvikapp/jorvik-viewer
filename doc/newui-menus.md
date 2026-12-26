@@ -21,7 +21,7 @@ command surface (Ctrl+K) lists it with its keys and its enabled / checked state.
 | Me | Recenter VR View | Alt+Shift+V | Command surface (while shown, as in classic); Menu › Me |
 | Me | Show UI Wall in VR |  | Command surface (while shown, as in classic); Menu › Me |
 | Me | Import from Another Viewer |  | Command surface; Menu › Me |
-| Me | Set up Slipstream like my old viewer |  | Command surface; Menu › Me |
+| Me | Set up Jorvik like my old viewer |  | Command surface; Menu › Me |
 | Me | Quick Preferences |  | Command surface; Menu › Me; tool grid: quick_prefs (on a toolbar) |
 | Me | Photo Studio | F1 | Command surface; Menu › Me; tool grid: lightbox (on a toolbar) |
 | Me | Effects (ReShade FX) |  | Command surface; Menu › Me |
@@ -101,7 +101,6 @@ command surface (Ctrl+K) lists it with its keys and its enabled / checked state.
 | Communicate | Favorite Wearables |  | Command surface; Menu › Communicate; tool grid: favorite_wearables (on a toolbar) |
 | Communicate | Friends |  | Command surface; Menu › Communicate |
 | Communicate | Groups | Ctrl+Shift+G | Command surface; Menu › Communicate |
-| Communicate | Contacts | Ctrl+Alt+Shift+F | Command surface; Menu › Communicate |
 | Communicate | Nearby people | Ctrl+Shift+A | Command surface; Menu › Communicate |
 | Communicate | Group Titles |  | Command surface; Menu › Communicate; tool grid: group_titles (on a toolbar) |
 | Communicate | Radar |  | Command surface; Menu › Communicate; tool grid: radar (on a toolbar) |
@@ -118,6 +117,7 @@ command surface (Ctrl+K) lists it with its keys and its enabled / checked state.
 | World | Destinations |  | Command surface; Menu › World; tool grid: destinations (on a toolbar) |
 | World | World map | Ctrl+M | Command surface; Menu › World; tool grid: map (on a toolbar) |
 | World | Mini-map | Ctrl+Shift+M | Command surface; Menu › World; tool grid: minimap (on a toolbar) |
+| World | Area Search |  | Command surface; Menu › World; tool grid: area_search (on a toolbar) |
 | World | Sound Explorer |  | Command surface; Menu › World |
 | World | Sound Emitter Blacklist |  | Command surface (while shown, as in classic); Menu › World |
 | World | Animation Explorer |  | Command surface; Menu › World |
@@ -243,9 +243,8 @@ command surface (Ctrl+K) lists it with its keys and its enabled / checked state.
 | Build > Upload | Script (.lsl / .txt) |  | Command surface; Menu › Build › Upload |
 | Build | Undo | Ctrl+Z | Command surface; Menu › Build |
 | Build | Redo | Ctrl+Y | Command surface; Menu › Build |
-| Help | Slipstream Help (wiki) |  | Command surface; Menu › Help |
-| Help | Slipstream website |  | Command surface; Menu › Help |
-| Help | Set up Slipstream like my old viewer |  | Command surface; Menu › Help |
+| Help | Jorvik Viewer on GitHub |  | Command surface; Menu › Help |
+| Help | Set up Jorvik like my old viewer |  | Command surface; Menu › Help |
 | Help | Report Bug |  | Command surface; Menu › Help |
 | Help | Performance timings |  | Command surface; Menu › Help |
 | Help | Check for updates |  | Command surface; Menu › Help |

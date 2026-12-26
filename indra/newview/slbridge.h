@@ -246,6 +246,9 @@ private:
     bool mExplicitRemoval = false;  // noteExplicitRemoval, taken by the next outfit update
     LLUUID mHiddenObjectID;     // helper object whose local instances were released
     bool mFolderFetchRequested = false;
+    bool mFolderRenamed = false;     // the old "#Slipstream" folder was given its new name
+    bool mHelperRenamed = false;     // Jorvik: ... and the old "#Slipstream Helper" object
+    LLTimer mHelperRenameTimer;
     bool mLibraryFetchRequested = false;
     bool mProbeSent = false;
     S32  mHelloAsks = 0;        // discovery hellos sent in this handshake (or since the install drop)

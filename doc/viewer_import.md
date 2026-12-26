@@ -143,8 +143,8 @@ its `.pre-import` copy). Undo needs the same account logged in for per-account d
   `IMShowTime`; `FSLastOpenIMs` is session state and is not imported.)
 - **Quick preferences** (`quick_preferences.xml`): our Quick Preferences window is the
   hover-height floater; there is nothing to map to.
-- **Area search filters**: Firestorm keeps them in `FSAreaSearch_*`; our area search
-  does not persist filters.
+- **Area search filters**: saved with Save as Default under the same `FSAreaSearch_*`
+  names as Firestorm, but not imported.
 - **Black Dragon poses**: same folder name as the poser's, different file format.
 - **Favorites bar order**: stored on the server with the inventory, so it is already
   shared between viewers.

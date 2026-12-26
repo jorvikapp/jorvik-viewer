@@ -982,7 +982,7 @@ void labMenuBoard3(Rml::Context* context, const std::vector<Rml::ElementDocument
             { T::Call, "Camera Recorder", "Camera Recorder...", "" }, { T::Check, "Orthographic View", "Orthographic View", "" },
             { T::Call, "VR Recenter", "Recenter VR View", "Alt+Shift+V" }, { T::Check, "VR UI Wall", "Show UI Wall in VR", "" },
             { T::Call, "Import from Another Viewer", "Import from Another Viewer...", "" },
-            { T::Call, "Set Up Like Old Viewer", "Set up Slipstream like my old viewer...", "" },
+            { T::Call, "Set Up Like Old Viewer", "Set up Jorvik like my old viewer...", "" },
             { T::Call, "Quick Preferences", "Quick Preferences...", "" }, { T::Call, "Photo Studio", "Photo Studio...", "F1" },
             { T::Check, "Effects Enabled", "Effects (ReShade FX)", "" }, { T::Branch, "Depth of Field", "Depth of Field", "" },
             { T::Call, "Notifications", "Notifications...", "Alt+Shift+N" }, { T::Separator, "", "", "" }, { T::Check, "Away", "Away", "" },
@@ -994,7 +994,7 @@ void labMenuBoard3(Rml::Context* context, const std::vector<Rml::ElementDocument
             { T::Call, "Preferences", "Preferences...", "Ctrl+P" }, { T::Call, "Toolbars", "Toolbar buttons...", "" },
             { T::Call, "Hide UI", "Hide all controls", "Ctrl+Shift+U" }, { T::Check, "Show HUD Attachments", "Show HUD Attachments", "Alt+Shift+H", true, true, true },
             { T::Check, "Show Hover Text", "Show Hover Text", "", true, true, true }, { T::Separator, "", "", "" },
-            { T::Call, "Quit", "Exit Slipstream", "Ctrl+Q" } };
+            { T::Call, "Quit", "Exit Jorvik", "Ctrl+Q" } };
         items = ssmenu::itemRows(me, "/Me");
         items[4].off = true; // a greyed row (Picks while offline, say)
     }

@@ -4364,7 +4364,7 @@ void LLCleanRendererVK::measureTexVram()
         const uint32_t peers_before = mShare.peers();
         mShareCap = mShare.update(si);
         if (mShare.peers() != peers_before)
-            LL_INFOS("VKMem") << "VRAM sharing (#403): " << mShare.peers() << " other Slipstream viewer(s) on this GPU, claiming "
+            LL_INFOS("VKMem") << "VRAM sharing (#403): " << mShare.peers() << " other Jorvik viewer(s) on this GPU, claiming "
                               << (mShare.peerClaims() >> 20) << " MB; our share " << (mShare.peerCap() >> 20) << " MB" << LL_ENDL;
         if (mShareCap) mTexVramBudget = std::min(mTexVramBudget, (double)mShareCap);
     }

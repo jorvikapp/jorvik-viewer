@@ -467,10 +467,10 @@ inline const HoldPhrase kHoldPhrases[] = {
  {"perf_since", "for {duration}"},
  {"perf_restoring", "restoring"},
  {"perf_note", "Soft limits: saved settings are not changed, and each one is lifted automatically once memory stays free."},
- {"squeeze", "Other applications are using about {others} of the card's {heap}, so the driver lets Slipstream use {budget}"},
- {"budget_line", "The driver lets Slipstream use {budget} of the card's {heap}"},
- {"budget_peers", "Slipstream may use {budget} of the card's {heap}, shared with {peers} other Slipstream viewer(s)"},
- {"budget_user", "Your Maximum video memory setting limits Slipstream to {budget} of the card's {heap}"},
+ {"squeeze", "Other applications are using about {others} of the card's {heap}, so the driver lets Jorvik use {budget}"},
+ {"budget_line", "The driver lets Jorvik use {budget} of the card's {heap}"},
+ {"budget_peers", "Jorvik may use {budget} of the card's {heap}, shared with {peers} other Jorvik viewer(s)"},
+ {"budget_user", "Your Maximum video memory setting limits Jorvik to {budget} of the card's {heap}"},
 };
 // The cards that start a page's next column (settings_sections.py CARDS, a '|' before them).
 struct ColumnStart { const char *area, *tab, *card; };

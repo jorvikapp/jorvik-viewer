@@ -68,14 +68,14 @@ namespace
 constexpr size_t kMaxGroupLen = 24;         // slparcelspeakers.cpp
 constexpr F32 kAnswerTimeout = 20.f;        // seconds to wait for the hover text to change
 constexpr F32 kUploadTimeout = 45.f;        // seconds for the item create + upload to answer
-const char* const kScriptName = "Slipstream speaker setup";
+const char* const kScriptName = "Jorvik speaker setup";
 
 // The hover text: faintly visible, as slipstream_speaker_setup.lsl sets it (the sim drops
 // near-invisible text; Slipstream does not draw the tag).
 std::string setupSource(const std::string& tag)
 {
     // The tag holds only [a-z0-9_.-=] and spaces: nothing in it needs escaping in an LSL string.
-    return "// Slipstream speaker setup (#892, doc/parcel_speakers_protocol.md): sets the speaker tag\n"
+    return "// Jorvik speaker setup (#892, doc/parcel_speakers_protocol.md): sets the speaker tag\n"
            "// as hover text and removes itself. Put in by the viewer's \"Set up as speaker\".\n"
            "default\n"
            "{\n"
@@ -89,7 +89,7 @@ std::string setupSource(const std::string& tag)
 
 std::string removeSource()
 {
-    return "// Slipstream speaker setup (#892): clears the speaker tag (hover text) and removes itself.\n"
+    return "// Jorvik speaker setup (#892): clears the speaker tag (hover text) and removes itself.\n"
            "default\n"
            "{\n"
            "    state_entry()\n"

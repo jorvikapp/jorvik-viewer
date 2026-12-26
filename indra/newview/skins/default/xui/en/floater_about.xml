@@ -30,15 +30,15 @@
       name="support_panel">
       <icon
        interactable="true"
-       height="32"
-       image_name="social_discord"
+       height="48"
+       image_name="social_jorvik"
        layout="topleft"
-       left="25"
+       left="41"
        mouse_opaque="true"
-       name="discord_icon"
-       tool_tip="Join the [APP_NAME] Discord server"
-       top="140"
-       width="42">
+       name="jorvik_icon"
+       tool_tip="Jorvik chat: visit jorvik.app"
+       top="132"
+       width="48">
       </icon>
       <button
        visible="false"

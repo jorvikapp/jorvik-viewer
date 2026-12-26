@@ -13,7 +13,7 @@ Every scene is written in each column count ("settings-logs-c1-", "-c2-", "-c3-"
 #prefsRows' width in pixels, which is what the viewer's ssprefs::columnsFor reads, and
 settings_logs_render.py keeps the variant that gives. The sections' scenes ("sec-<section>-<tab>") use
 the shipped defaults, with a few settings marked changed so the changed dot is drawn. The dedicated
-pages (Performance, Debug settings, About Slipstream) are not built from these rows.
+pages (Performance, Debug settings, About Jorvik) are not built from these rows.
 
     python3 -I scripts/ui/settings_logs_fixtures.py --out /path/outside/the/worktree
 """
@@ -102,7 +102,7 @@ int main(int argc,char** argv){
  // Every other settings section, each tab (a section of one tab has no strip; its one tab is its page).
  for(const char* area:kAreas){
   const std::string a=area;
-  if(a==kReport||a=="Performance"||a=="Debug settings"||a=="About Slipstream")continue;
+  if(a==kReport||a=="Performance"||a=="Debug settings"||a=="About Jorvik")continue;
   for(const auto& tab:tabs(kPlacements,s.size(),a))scenes.push_back({"sec-"+slug(a)+"-"+slug(tab),a,tab,false,true,""});
  }
  for(const auto& scene:scenes)for(int columns:{1,2,3}){

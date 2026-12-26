@@ -47,6 +47,7 @@
 #include "llviewerparcelmgr.h"
 #include "llviewerregion.h"
 #include "llvoavatarself.h"
+#include "jvhypergrid.h"
 #include "message.h"
 #include "message_prehash.h"
 #include "rlvactions.h"
@@ -59,8 +60,8 @@
 
 namespace
 {
-constexpr char FOLDER_NAME[]        = "#Slipstream";
-constexpr char HELPER_NAME[]        = "#Slipstream Helper";
+constexpr char FOLDER_NAME[]        = "#Jorvik";
+constexpr char HELPER_NAME[]        = "#Jorvik Helper";
 // The helper's scripts, all installed together: the main one (hello, pose, consent, script info) and
 // the extras (combat log, pings, position sync). One Mono script has 64 KB for code and data together;
 // with everything in one script the code alone took ~58 KB and busy regions stopped it with a
@@ -71,8 +72,8 @@ struct HelperScript
     const char* file;
 };
 constexpr HelperScript HELPER_SCRIPTS[] = {
-    {"#Slipstream Helper Script", "slipstream_helper.lsl"},
-    {"#Slipstream Helper Extras", "slipstream_helper_ext.lsl"},
+    {"#Jorvik Helper Script", "slipstream_helper.lsl"},
+    {"#Jorvik Helper Extras", "slipstream_helper_ext.lsl"},
 };
 constexpr size_t HELPER_SCRIPT_COUNT = sizeof(HELPER_SCRIPTS) / sizeof(HELPER_SCRIPTS[0]);
 constexpr char SCRIPT_SUBDIR[]      = "slbridge";
@@ -132,6 +133,21 @@ private:
     std::function<void()> mCallback;
 };
 
+// Also the names used before the rename to Jorvik.
+bool isHelperName(const std::string& name)
+{
+    return name == HELPER_NAME || name == JVLegacyNames::HELPER_OBJECT;
+}
+
+class SLHelperCollector : public LLInventoryCollectFunctor
+{
+public:
+    bool operator()(LLInventoryCategory* cat, LLInventoryItem* item) override
+    {
+        return item && item->getType() == LLAssetType::AT_OBJECT && isHelperName(item->getName());
+    }
+};
+
 class SLNamedTypeCollector : public LLInventoryCollectFunctor
 {
 public:
@@ -153,8 +169,8 @@ public:
     bool operator()(LLInventoryCategory* cat, LLInventoryItem* item) override
     {
         if (cat)
-            return cat->getName() == FOLDER_NAME;
-        return item && item->getType() == LLAssetType::AT_OBJECT && item->getName() == HELPER_NAME;
+            return cat->getName() == FOLDER_NAME || cat->getName() == JVLegacyNames::HELPER_FOLDER;
+        return item && item->getType() == LLAssetType::AT_OBJECT && isHelperName(item->getName());
     }
 };
 
@@ -322,15 +338,18 @@ LLUUID SLBridge::findFolder() const
     LLInventoryModel::cat_array_t* cats = nullptr;
     LLInventoryModel::item_array_t* items = nullptr;
     gInventory.getDirectDescendentsOf(gInventory.getRootFolderID(), cats, items);
+    LLUUID legacy_id;
     if (cats)
     {
         for (const LLPointer<LLViewerInventoryCategory>& cat : *cats)
         {
-            if (cat && cat->getName() == FOLDER_NAME)
+            if (cat && JVHypergrid::isFolderNamed(cat->getName(), FOLDER_NAME))
                 return cat->getUUID();
+            if (cat && legacy_id.isNull() && JVHypergrid::isFolderNamed(cat->getName(), JVLegacyNames::HELPER_FOLDER))
+                legacy_id = cat->getUUID();
         }
     }
-    return LLUUID::null;
+    return legacy_id;
 }
 
 bool SLBridge::isHelperInTrash() const
@@ -372,7 +391,7 @@ LLUUID SLBridge::findHelperItem(const LLUUID& folder_id) const
     // before it is used (mForceInstall).
     LLInventoryModel::cat_array_t cats;
     LLInventoryModel::item_array_t items;
-    SLNamedTypeCollector collector(HELPER_NAME, LLAssetType::AT_OBJECT);
+    SLHelperCollector collector;
     gInventory.collectDescendentsIf(folder_id, cats, items, LLInventoryModel::EXCLUDE_TRASH, collector);
     LLUUID pick;
     for (const LLPointer<LLViewerInventoryItem>& item : items)
@@ -390,7 +409,7 @@ LLUUID SLBridge::findHelperItem(const LLUUID& folder_id) const
 bool SLBridge::isHelperItem(const LLUUID& item_id) const
 {
     const LLViewerInventoryItem* item = gInventory.getItem(item_id);
-    return item && item->getType() == LLAssetType::AT_OBJECT && item->getName() == HELPER_NAME;
+    return item && item->getType() == LLAssetType::AT_OBJECT && isHelperName(item->getName());
 }
 
 bool SLBridge::isUsableHelperItem(const LLUUID& item_id) const
@@ -459,7 +478,7 @@ void SLBridge::createFolder()
 {
     ++mFolderCreates;
     mBusy = true;
-    LLInvCreateLog::Site inv_site("Slipstream Helper folder"); // #461
+    LLInvCreateLog::Site inv_site("Jorvik Helper folder"); // #461
     const auto admission = gInventory.createNewCategory(gInventory.getRootFolderID(), LLFolderType::FT_NONE, FOLDER_NAME,
         [](const LLUUID& id)
         {
@@ -523,7 +542,7 @@ void SLBridge::createHelperItem(const LLUUID& folder_id)
                 bridge.setTrustedItem(id);  // made by us from the Library: the account's helper
             }
         });
-    LLInvCreateLog::Site inv_site("Slipstream Helper prim copy"); // #461
+    LLInvCreateLog::Site inv_site("Jorvik Helper prim copy"); // #461
     const auto admission = copy_inventory_item(gAgentID, gInventory.getLibraryOwnerID(), items.front()->getUUID(), folder_id, HELPER_NAME, cb);
     if (!LLViewerAssetUpload::CheckAdmission(admission))
     {
@@ -860,7 +879,7 @@ void SLBridge::createScriptItem(size_t index)
             if (SLBridge::instanceExists())
                 SLBridge::instance().uploadScript(id, gen, index);
         });
-    LLInvCreateLog::Site inv_site("Slipstream Helper script"); // #461
+    LLInvCreateLog::Site inv_site("Jorvik Helper script"); // #461
     const auto admission = create_inventory_item(gAgentID, gAgentSessionID, mFolderID, LLTransactionID::tnull, name, LLStringUtil::null,
                           LLAssetType::AT_LSL_TEXT, LLInventoryType::IT_LSL, NO_INV_SUBTYPE, perm.getMaskNextOwner(), cb);
     if (!LLViewerAssetUpload::CheckAdmission(admission))
@@ -948,7 +967,7 @@ void SLBridge::onScriptUploaded(const LLUUID& item_id, const LLSD& response, U32
     // Drop the compiled script into the worn helper. <GMDX> It never speaks first (d32dae2d8f),
     // so the INSTALL tick asks it for hello on the discovery channel until it answers.
     // #461: a create in the object's inventory; no answer is tracked (logged WAITING).
-    LLInvCreateLog::Site inv_site("Slipstream Helper script install"); // #461
+    LLInvCreateLog::Site inv_site("Jorvik Helper script install"); // #461
     // <GMDX> Out with the old scripts now (see inventoryChanged), then in with the new ones.
     for (const LLUUID& id : mOldScripts)
         object->removeInventory(id);
@@ -998,6 +1017,14 @@ void SLBridge::tickFind()
         return;
     }
 
+    // The folder made before the rename to Jorvik gets its new name (exact match: at home only).
+    if (const LLViewerInventoryCategory* folder = gInventory.getCategory(mFolderID);
+        folder && folder->getName() == JVLegacyNames::HELPER_FOLDER && !mFolderRenamed)
+    {
+        mFolderRenamed = true;
+        rename_category(&gInventory, mFolderID, FOLDER_NAME);
+    }
+
     // Never decide the helper is missing before the folder's contents are known; doing so
     // copies a new prim every login.
     if (!gInventory.isCategoryComplete(mFolderID))
@@ -1021,7 +1048,7 @@ void SLBridge::tickFind()
         // once, with a note, before a fresh helper is made next to them.
         LLInventoryModel::cat_array_t cats;
         LLInventoryModel::item_array_t items;
-        SLNamedTypeCollector collector(HELPER_NAME, LLAssetType::AT_OBJECT);
+        SLHelperCollector collector;
         gInventory.collectDescendentsIf(mFolderID, cats, items, LLInventoryModel::EXCLUDE_TRASH, collector);
         for (const LLPointer<LLViewerInventoryItem>& item : items)
         {
@@ -1038,6 +1065,28 @@ void SLBridge::tickFind()
         else
             createHelperItem(mFolderID);
         return;
+    }
+
+    // Jorvik: a helper made before the rename gets its new name too, while it is off (the
+    // object takes its name from the item when it is put on). Give the server a moment to
+    // answer; a rename that fails only leaves the old name, which still works.
+    if (const LLViewerInventoryItem* item = gInventory.getItem(mItemID);
+        item && item->getName() == JVLegacyNames::HELPER_OBJECT && !getWornHelper())
+    {
+        if (!mHelperRenamed)
+        {
+            mHelperRenamed = true;
+            mHelperRenameTimer.reset();
+            LL_INFOS("SLBridge") << "Renaming helper item " << mItemID << " to " << HELPER_NAME << LL_ENDL;
+            LLSD updates;
+            updates["name"] = std::string(HELPER_NAME);
+            if (update_inventory_item(mItemID, updates, nullptr).accepted())
+                return;
+        }
+        else if (mHelperRenameTimer.getElapsedTimeF32() < 10.f)
+        {
+            return;
+        }
     }
 
     // Anything not recorded as made by this viewer is installed fresh and checked.

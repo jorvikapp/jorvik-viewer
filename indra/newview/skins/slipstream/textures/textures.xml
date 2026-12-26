@@ -908,6 +908,7 @@ with the same filename but different name
   <texture name="SlipstreamTest128" file_name="slipstream/slipstream_128.png" preload="false" />
 
   <texture name="social_discord" file_name="slipstream/discord_32.png" preload="false" />
+  <texture name="social_jorvik" file_name="slipstream/jorvik_96.png" preload="false" />
   <texture name="social_mastodon" file_name="slipstream/mastodon_32.png" preload="false" />
 
   <texture name="Cam_Recall" file_name="icons/Cam_Recall.png"/>

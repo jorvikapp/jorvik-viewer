@@ -21,7 +21,7 @@
      height="16"
      width="296"
      label="Enable kill feed overlay"
-     tool_tip="Listen to the region combat log (Combat 2.0) and show kills as text on screen. Wears the small #Slipstream Helper object while on." />
+     tool_tip="Listen to the region combat log (Combat 2.0) and show kills as text on screen. Wears the small #Jorvik Helper object while on." />
     <slider
      control_name="FSKillFeedTextScale"
      follows="left|top"

@@ -25,15 +25,15 @@
   </string>
   <string
     name="upscale_rr_unavailable">
-DLSS is unavailable ([REASON]); the DLSS choices run the matching FSR preset. Setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
+DLSS is unavailable ([REASON]); the DLSS choices run the matching FSR preset. Slipstream's guide to setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
   </string>
   <string
     name="dlss_rr_unavailable">
-Ray Reconstruction is unavailable ([REASON]); On and Auto use Super Resolution. Setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
+Ray Reconstruction is unavailable ([REASON]); On and Auto use Super Resolution. Slipstream's guide to setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
   </string>
   <string
     name="dlss_sr_unavailable">
-Super Resolution is unavailable ([REASON]); Off falls back to FSR, Auto uses Ray Reconstruction. Setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
+Super Resolution is unavailable ([REASON]); Off falls back to FSR, Auto uses Ray Reconstruction. Slipstream's guide to setting up DLSS: https://slipstreamviewer.org/wiki/dlss-rr/
   </string>
   <string
     name="dlss_rr_needs_dlss">

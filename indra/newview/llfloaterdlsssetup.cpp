@@ -178,7 +178,7 @@ struct FlowState
                 }
                 vm.buttons.push_back({ "Copy Command", Action::CopyCommand, false, false, false });
             }
-            vm.buttons.push_back({ "Open Guide", Action::OpenGuide, false, false, false });
+            vm.buttons.push_back({ "Slipstream's Guide", Action::OpenGuide, false, false, false });
             vm.buttons.push_back({ "Close", Action::Close, false, true, false });
             vm.buttons.push_back({ "Check Again", Action::CheckAgain, true, false, false });
             break;
@@ -193,9 +193,9 @@ struct FlowState
             const std::string targetDir = prereq.targetDir.empty()
                                               ? LLDlssInstaller::defaultInstallDir()
                                               : prereq.targetDir;
-            vm.message = "Slipstream will download NVIDIA DLSS SDK " + std::string(lldlss::kPinnedSdkVersion)
+            vm.message = "Jorvik will download NVIDIA DLSS SDK " + std::string(lldlss::kPinnedSdkVersion)
                          + " directly from github.com/NVIDIA/DLSS "
-                         "and compile Slipstream's open-source shim locally into:\n"
+                         "and compile Jorvik's open-source shim locally into:\n"
                          + targetDir;
 
             const uint32_t driverMajor = LLVulkanContext::instance().dlssDriverMajor();
@@ -241,11 +241,11 @@ struct FlowState
             if (!snap.installedVersion.empty())
             {
                 vm.message = "NVIDIA DLSS (" + snap.installedVersion
-                             + ") is installed and ready. Restart Slipstream to enable DLSS.";
+                             + ") is installed and ready. Restart Jorvik to enable DLSS.";
             }
             else
             {
-                vm.message = "NVIDIA DLSS is installed and ready. Restart Slipstream to enable DLSS.";
+                vm.message = "NVIDIA DLSS is installed and ready. Restart Jorvik to enable DLSS.";
             }
             vm.buttons.push_back({ "Restart Later", Action::RestartLater, false, true, false });
             vm.buttons.push_back({ "Restart Now", Action::RestartNow, true, false, false });
@@ -263,7 +263,7 @@ struct FlowState
             {
                 vm.message += "\n\n" + snap.detailText;
             }
-            vm.buttons.push_back({ "Open Guide", Action::OpenGuide, false, false, false });
+            vm.buttons.push_back({ "Slipstream's Guide", Action::OpenGuide, false, false, false });
             vm.buttons.push_back({ "Close", Action::Close, false, true, false });
             vm.buttons.push_back({ "Try Again", Action::TryAgain, true, false, false });
             break;

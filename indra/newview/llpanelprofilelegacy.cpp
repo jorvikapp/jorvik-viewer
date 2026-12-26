@@ -30,6 +30,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llpanelprofilelegacy.h"
+#include "jvprofilenotes.h"
 
 #include <boost/algorithm/string/predicate.hpp> // for boost::iequals
 
@@ -699,7 +700,7 @@ void LLPanelProfileLegacy::onCommitAvatarProperties()
     std::string cap = gAgent.getRegionCapability(AGENT_PROFILE_CAP);
     if (cap.empty())
     {
-        LL_WARNS("AvatarProperties") << "Failed to update profile data, no cap found" << LL_ENDL;
+        LL_DEBUGS("AvatarProperties") << "No AgentProfile cap, saving over UDP" << LL_ENDL;
     }
 
     LLSD data;
@@ -707,6 +708,12 @@ void LLPanelProfileLegacy::onCommitAvatarProperties()
     data["fl_about_text"] = getChild<LLTextEditor>("fl_about")->getText();
     data["profile_url"]   = getChild<LLLineEditor>("www_edit")->getText();
     data["allow_publish"] = getChild<LLCheckBoxCtrl>("allow_publish")->getValue().asBoolean();
+
+    if (cap.empty())
+    {
+        LLAvatarPropertiesProcessor::getInstance()->sendOwnPropertiesUpdate(data);
+        return;
+    }
 
     LLCoros::instance().launch(
         "sendAvatarProfileCoro",
@@ -721,6 +728,10 @@ void LLPanelProfileLegacy::onCommitNotes(LLUICtrl* ctrl)
         LLCoros::instance().launch("sendAvatarProfileCoro",
             boost::bind(&LLPanelProfileLegacy::sendAvatarProfileCoro, this, cap,
             LLSD().with("notes", ctrl->getValue().asString())));
+    }
+    else
+    {
+        jv_save_notes(getAvatarId(), ctrl->getValue().asString());
     }
 }
 

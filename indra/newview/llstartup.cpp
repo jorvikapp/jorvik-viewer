@@ -1577,6 +1577,9 @@ bool idle_startup()
         {
             if(process_login_success_response())
             {
+                // Jorvik: undo what reset_login() closed if an earlier attempt failed
+                gAgentWearables.openForLogin();
+                LLAppearanceMgr::getInstance()->openForLogin();
                 // Pass the user information to the voice chat server interface.
                 LLVoiceClient::getInstance()->userAuthorized(gUserCredential->userID(), gAgentID);
                 // create the default proximal channel
@@ -3023,7 +3026,7 @@ bool idle_startup()
                     {
                         if (LLNotificationsUtil::getSelectedOption(notification, response) == 0)
                         {
-                            LLWeb::loadURLExternal("https://slipstreamviewer.org/wiki/");
+                            LLWeb::loadURLExternal("https://github.com/jorvikapp/jorvik-viewer#readme");
                         }
                         return false;
                     });

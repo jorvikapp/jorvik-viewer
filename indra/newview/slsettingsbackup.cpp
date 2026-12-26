@@ -672,7 +672,7 @@ void onExportFolderPicked(const ExportTarget& target, const std::vector<std::str
     }
     if (fs::equivalent(base, appDir(), ec))
     {
-        args["REASON"] = "that is Slipstream's own settings folder";
+        args["REASON"] = "that is Jorvik's own settings folder";
         LLNotificationsUtil::add("SettingsExportFailed", args);
         return;
     }
@@ -733,7 +733,7 @@ void backUp()
             {
                 onBackupPicked(filenames, history);
             },
-            LLFilePicker::FFSAVE_ALL, "slipstream_settings_" + stamp("%Y-%m-%d") + ".zip");
+            LLFilePicker::FFSAVE_ALL, "jorvik_settings_" + stamp("%Y-%m-%d") + ".zip");
     });
 }
 

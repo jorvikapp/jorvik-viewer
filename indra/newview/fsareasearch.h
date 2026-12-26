@@ -36,25 +36,25 @@
 #include "llscrolllistcolumn.h"
 #include "llviewerobject.h"
 #include "rlvdefines.h"
-#include "slareasearchfilter.h"
-#include "slparcelsummary.h"
+#include <boost/regex.hpp>
+#include "slparcelsummary.h" // SLParcelCells
 
 class LLAvatarName;
 class LLTextBox;
 class LLViewerRegion;
 class LLCheckBoxCtrl;
 class LLLineEditor;
+class LLTabContainer;
 class LLContextMenu;
 class LLSpinCtrl;
 class LLComboBox;
-class LLButton;
-class LLRadioGroup;
-class LLPanel;
 
 class FSPanelAreaSearchList;
+class FSPanelAreaSearchFind;
+class FSPanelAreaSearchFilter;
+class FSPanelAreaSearchAdvanced;
+class FSPanelAreaSearchOptions;
 class LLScrollListCtrl;
-class SLParcelOwnerBar;
-class SLRegionParcelTracker;
 
 struct FSObjectProperties
 {
@@ -97,28 +97,14 @@ struct FSObjectProperties
     EObjectPropertiesRequest request{ NEED };
 };
 
-
 //---------------------------------------------------------------------
 // Main class for area search
-// holds the search engine and main floater: the filter panel on the
-// left, the list panel on the right (#1321).
+// holds the search engine and main floater
 // --------------------------------------------------------------------
 class FSAreaSearch : public LLFloater
 {
     LOG_CLASS(FSAreaSearch);
 public:
-    // Where to look: the agent's parcel, the agent's region, within a radius of the agent
-    // (neighbouring regions included), or a parcel picked in About Land (pinned).
-    enum class EScope : U8 { Parcel, Region, Nearby, Pinned };
-
-    // What a double-click does besides camming to the object and tracking it.
-    struct DoubleClickExtras
-    {
-        bool touch{ false };
-        bool buy{ false };
-        bool sit{ false };
-    };
-
     FSAreaSearch(const LLSD &);
     virtual ~FSAreaSearch();
 
@@ -137,28 +123,16 @@ public:
 
     void checkRegion();
     void refreshList(bool cache_clear);
-    // Re-list from the cached object details after a filter, search or scope change.
-    void relist() { refreshList(false); }
+    void onCommitLine();
+    void clearSearchText();
+    void onButtonClickedSearch();
+    void onCommitCheckboxRegex();
     bool isSearchableObject(LLViewerObject* objectp, LLViewerRegion* our_region) const;
-    bool isInScope(LLViewerObject* objectp) const;
+    void setFindOwnerText(const std::string& value);
 
-    void setScope(EScope scope);
-    EScope getScope() const { return mScope; }
-    const SLAreaSearchFilters& getFilters() const { return mFilters; }
-
-    DoubleClickExtras& getDoubleClickExtras() { return mDoubleClick; }
-    // List only one owner's objects (the group for group-owned ones); null lists everyone's.
-    // Set from the parcel summary's owner bar or "Filter My Objects".
-    void setOwnerFilter(const LLUUID& owner);
-    // Ask the server for the parcel's name, counts and capacity again (Parcel or Pinned scope).
-    void requestParcelInfo();
-    // Refresh: ask again for every number the summary shows, the region's parcels included.
-    void refreshParcelNumbers();
-    // List one parcel of the agent's region (About Land > Objects > List objects). It stays
-    // put while the agent walks, until another scope is picked or the agent leaves the region.
+    // About Land > Objects > List objects: list only this parcel's objects, until Search,
+    // Apply or another region.
     void pinParcel(S32 local_id);
-    // Persist the window's state (scope, search, filters, double-click extras).
-    void saveState() const;
 
     std::map<LLUUID, FSObjectProperties> mObjectDetails;
 
@@ -168,43 +142,57 @@ public:
     std::map<LLUUID, U8> mPendingCosts;
     void forgetPendingCost(const LLUUID& id) { mPendingCosts.erase(id); }
 
+    FSPanelAreaSearchAdvanced* getPanelAdvanced() { return mPanelAdvanced; }
     FSPanelAreaSearchList* getPanelList() { return mPanelList; }
 
+    void setFilterForSale(bool b) { mFilterForSale = b; }
+    void setFilterLocked(bool b) { mFilterLocked = b; }
+    void setFilterPhysical(bool b) { mFilterPhysical = b; }
+    void setFilterTemporary(bool b) { mFilterTemporary = b; }
+    void setFilterPhantom(bool b) { mFilterPhantom = b; }
+    void setFilterAttachment(bool b) { mFilterAttachment = b; }
+    void setFilterMoaP(bool b) { mFilterMoaP = b; }
+    void setFilterReflectionProbe(bool b) { mFilterReflectionProbe = b; }
+
+    void setRegexSearch(bool b) { mRegexSearch = b; }
     void setBeacons(bool b) { mBeacons = b; }
+
+    void setExcludeAttachment(bool b) { mExcludeAttachment = b; }
+    void setExcludetemporary(bool b) { mExcludeTemporary = b; }
+    void setExcludeReflectionProbe(bool b) { mExcludeReflectionProbe = b; }
+    void setExcludePhysics(bool b) { mExcludePhysics = b; }
+    void setExcludeChildPrims(bool b) { mExcludeChildPrims = b; }
+    void setExcludeNeighborRegions(bool b) { mExcludeNeighborRegions = b; }
+
+    void setFilterForSaleMin(S32 s) { mFilterForSaleMin = s; }
+    void setFilterForSaleMax(S32 s) { mFilterForSaleMax = s; }
+
+    void setFilterClickAction(bool b) { mFilterClickAction = b; }
+    void setFilterClickActionType(U8 u) { mFilterClickActionType = u; }
+
+    void setFilterDistance(bool b) { mFilterDistance = b; }
+    void setFilterDistanceMin(S32 s) { mFilterDistanceMin = s; }
+    void setFilterDistanceMax(S32 s) { mFilterDistanceMax = s; }
+
+    void setFilterPermCopy(bool b) { mFilterPermCopy = b; }
+    void setFilterPermModify(bool b) { mFilterPermModify = b; }
+    void setFilterPermTransfer(bool b) { mFilterPermTransfer = b; }
+
+    void setFilterAgentParcelOnly(bool b) { mFilterAgentParcelOnly = b; }
 
     bool isActive() const { return mActive; }
 
 private:
     void requestObjectProperties(const std::vector<U32>& request_list, bool select, LLViewerRegion* regionp);
     void matchObject(FSObjectProperties& details, LLViewerObject* objectp);
-    SLAreaSearchFacts buildFacts(const FSObjectProperties& details, LLViewerObject* objectp) const;
     void getNameFromUUID(const LLUUID& id, std::string& name, bool group, bool& name_requested);
 
     void updateCounterText();
+    bool regexTest(std::string_view text);
     void findObjects();
     void processRequestQueue();
     void trackPendingCost(const LLUUID& id);
     void retryPendingCosts();
-
-    // The filter panel.
-    void loadState();
-    void onScopeCommit();
-    void onRadiusCommit();
-    void applyRadius();
-    void onSearchKeystroke();
-    void applySearch();
-    void onTriStateCommit(SLAreaSearchProperty property, LLComboBox* combo);
-    void onMoreFiltersCommit();
-    void showMoreFilters(bool show);
-    void showMoreFields(bool show);
-    void resizeFiltersPanel();
-    void applyDefaultSort();
-
-    // The parcel summary above the list (#1321).
-    void onParcelInfo(const LLSD& info, S32 local_id, const LLUUID& region_id);
-    void updateParcelSummary(bool force = false);
-    void updateOwnerChip();
-    void unpinParcel();
 
     boost::signals2::connection mRlvBehaviorCallbackConnection{};
     void updateRlvRestrictions(ERlvBehaviour behavior);
@@ -217,52 +205,24 @@ private:
     bool mRequestNeedsSent{ false };
     std::map<U64,S32> mRegionRequests;
 
-    SLAreaSearchFilters mFilters{ SLAreaSearchFilters::defaults() };
-    SLAreaSearchText mSearch;
-    EScope mScope{ EScope::Parcel };
-    S32 mNearbyRadius{ 64 };
-    bool mMoreFiltersShown{ false };
-    bool mMoreFieldsShown{ false };   // the per-field search boxes (#1404)
-    bool mMoreFieldsApplied{ false }; // what the filter panel layout currently shows
-    DoubleClickExtras mDoubleClick;
-    bool mSearchPending{ false }; // typed text waiting for the keystroke pause
-    LLFrameTimer mSearchTypingTimer;
-    bool mRadiusPending{ false }; // a radius change waiting for the spinner to settle
-    LLFrameTimer mRadiusTimer;
-    // The search last applied, so a commit without a change does not re-list.
-    std::string mAppliedSearchText;
-    S32 mAppliedSearchField{ 0 };
-    bool mAppliedSearchRegex{ false };
-    SLAreaSearchFieldQueries mAppliedFieldQueries;
+    std::string mSearchName;
+    std::string mSearchDescription;
+    std::string mSearchOwner;
+    std::string mSearchGroup;
+    std::string mSearchCreator;
+    std::string mSearchLastOwner;
 
-    LLUUID mOwnerFilter;
-    bool mOwnerFilterIsGroup{ false };
-
-    // The parcel the summary describes, and the server's answer for it (undefined until one).
-    LLSD mParcelInfo;
-
-    // The pinned parcel: its region, local id and cells (empty until its bitmap arrives), and
-    // the scope saved meanwhile (a pin is not remembered across sessions).
-    S32 mPinnedLocalId{ -1 };
-    LLUUID mPinnedRegionId;
-    SLParcelCells mPinnedCells;
-    EScope mUnpinnedScope{ EScope::Parcel };
-
-    S32 mParcelInfoLocalId{ -1 };
-    LLUUID mParcelInfoRegionId;
-    LLFrameTimer mParcelInfoTimer;   // since the last lookup
-    S32 mParcelInfoRetries{ 0 };     // lookups retried while the numbers are still unknown
-    S32 mParcelRootCount{ -1 };      // root objects seen on the parcel at the last summary
-    bool mParcelCountChanged{ false };
-    LLFrameTimer mSummaryTimer;
-
-    // The region's parcels and their counts, for the Region scope's summary.
-    std::unique_ptr<SLRegionParcelTracker> mRegionParcels;
+    bool mRegexSearch{ false };
+    boost::regex mRegexSearchName;
+    boost::regex mRegexSearchDescription;
+    boost::regex mRegexSearchOwner;
+    boost::regex mRegexSearchGroup;
+    boost::regex mRegexSearchCreator;
+    boost::regex mRegexSearchLastOwner;
 
     LLFrameTimer mLastUpdateTimer;
     LLFrameTimer mLastPropertiesReceivedTimer;
     LLFrameTimer mCostRetryTimer;
-
 
     using name_cache_connection_map_t = std::map<LLUUID, boost::signals2::connection>;
     name_cache_connection_map_t mNameCacheConnections;
@@ -273,49 +233,71 @@ private:
     friend class FSParcelChangeObserver;
     std::unique_ptr<FSParcelChangeObserver> mParcelChangedObserver;
 
+    LLTabContainer* mTab{ nullptr };
     FSPanelAreaSearchList* mPanelList{ nullptr };
-
-    LLRadioGroup* mScopeRadio{ nullptr };
-    LLSpinCtrl* mNearbyRadiusSpin{ nullptr };
-    LLLineEditor* mSearchEditor{ nullptr };
-    LLComboBox* mSearchFieldCombo{ nullptr };
-    LLCheckBoxCtrl* mSearchRegexCheck{ nullptr };
-    std::array<LLLineEditor*, 6> mFieldEditors{};
-    LLButton* mMoreFieldsButton{ nullptr };
-    LLPanel* mMoreFieldsPanel{ nullptr };
-    std::array<LLComboBox*, (size_t)SLAreaSearchProperty::Count> mTriStateCombos{};
-    LLSpinCtrl* mPriceMinSpin{ nullptr };
-    LLSpinCtrl* mPriceMaxSpin{ nullptr };
-    LLComboBox* mClickActionCombo{ nullptr };
-    LLButton* mMoreFiltersButton{ nullptr };
-    LLPanel* mMoreFiltersPanel{ nullptr };
-    LLPanel* mFiltersPanel{ nullptr };
-    S32 mFiltersPanelCollapsedHeight{ 0 };
-
-    LLTextBox* mParcelNameText{ nullptr };
-    LLTextBox* mParcelUsedText{ nullptr };
-    LLTextBox* mParcelPoolText{ nullptr };
-    SLParcelOwnerBar* mOwnerBar{ nullptr };
-    LLView* mOwnerChipPanel{ nullptr };
-    LLTextBox* mOwnerChipText{ nullptr };
+    FSPanelAreaSearchFind* mPanelFind{ nullptr };
+    FSPanelAreaSearchFilter* mPanelFilter{ nullptr };
+    FSPanelAreaSearchOptions* mPanelOptions{ nullptr };
+    FSPanelAreaSearchAdvanced* mPanelAdvanced{ nullptr };
 
     bool mBeacons{ false };
 
+    bool mExcludeAttachment{ false };
+    bool mExcludeTemporary{ false };
+    bool mExcludeReflectionProbe{ false };
+    bool mExcludePhysics{ false };
+    bool mExcludeChildPrims{ true };
+    bool mExcludeNeighborRegions{ true };
+
+    bool mFilterLocked{ false };
+    bool mFilterPhysical{ true };
+    bool mFilterTemporary{ true };
+    bool mFilterPhantom{ false };
+    bool mFilterAttachment{ false };
+    bool mFilterMoaP{ false };
+    bool mFilterReflectionProbe{ false };
+
+    bool mFilterForSale{ false };
+    S32 mFilterForSaleMin{ 0 };
+    S32 mFilterForSaleMax{ 999999 };
+
+    bool mFilterDistance{ false };
+    S32 mFilterDistanceMin{ 0 };
+    S32 mFilterDistanceMax{ 0 };
+
+    bool mFilterClickAction{ false };
+    U8 mFilterClickActionType{ 0 };
+
+    bool mFilterPermCopy{ false };
+    bool mFilterPermModify{ false };
+    bool mFilterPermTransfer{ false };
+
+    bool mFilterAgentParcelOnly{ false };
+
+    void unpinParcel();
+    LLUUID mPinnedRegionId;    // null when no parcel is pinned
+    S32 mPinnedLocalId{ -1 };
+    SLParcelCells mPinnedCells; // empty until the parcel's answer arrives
+
 protected:
     static void* createPanelList(void* data);
+    static void* createPanelFind(void* data);
+    static void* createPanelFilter(void* data);
+    static void* createPanelAdvanced(void* data);
+    static void* createPanelOptions(void* data);
 };
 
 
 //------------------------------------------------------------
 // List panel
-// displays the found objects, with the counter, beacons,
-// refresh and the gear menu below
+// displays the found objects
 //------------------------------------------------------------
 class FSPanelAreaSearchList
 :   public LLPanel
 {
     LOG_CLASS(FSPanelAreaSearchList);
     friend class FSAreaSearchMenu;
+    friend class FSPanelAreaSearchOptions;
 
 public:
     FSPanelAreaSearchList(FSAreaSearch* pointer);
@@ -338,7 +320,6 @@ public:
 private:
     void onDoubleClick();
     void onRightMouseDown(S32 x, S32 y, MASK mask);
-    void showColumnMenu(S32 x, S32 y);
     void onClickRefresh();
     void buyObject(FSObjectProperties& details, LLViewerObject* objectp);
     void sitOnObject(FSObjectProperties& details, LLViewerObject* objectp);
@@ -346,7 +327,6 @@ private:
 	
 	void onCopyToClipboard();
 	bool handleKeyHere(KEY key, MASK mask) override;
-    bool handleRightMouseDown(S32 x, S32 y, MASK mask) override;
 
     bool onContextMenuItemClick(const LLSD& userdata);
     bool onContextMenuItemEnable(const LLSD& userdata);
@@ -355,10 +335,6 @@ private:
     bool isColumnVisible(std::string_view column) const;
     void setColumnVisible(std::string_view column, bool visible);
 
-    // The gear menu: what a double-click does besides camming to the object.
-    void onGearToggle(const LLSD& userdata);
-    bool onGearCheck(const LLSD& userdata);
-
     LLVector3d mAgentLastPosition;
 
     FSAreaSearch* mFSAreaSearch{ nullptr };
@@ -366,10 +342,130 @@ private:
     LLScrollListCtrl* mResultList{ nullptr };
     LLCheckBoxCtrl* mCheckboxBeacons{ nullptr };
     LLTextBox* mCounterText{ nullptr };
-    LLHandle<LLContextMenu> mColumnMenuHandle;
 
     std::map<std::string, U32, std::less<>> mColumnBits;
     boost::signals2::connection mFSAreaSearchColumnConfigConnection{};
+};
+
+
+//------------------------------------------------------------
+// Find panel
+// UI for what objects to search for
+//------------------------------------------------------------
+class FSPanelAreaSearchFind
+:   public LLPanel
+{
+    LOG_CLASS(FSPanelAreaSearchFind);
+public:
+    FSPanelAreaSearchFind(FSAreaSearch* pointer);
+    virtual ~FSPanelAreaSearchFind() = default;
+
+    bool postBuild() override;
+    bool handleKeyHere(KEY key,MASK mask) override;
+
+    LLLineEditor* mNameLineEditor{ nullptr };
+    LLLineEditor* mDescriptionLineEditor{ nullptr };
+    LLLineEditor* mOwnerLineEditor{ nullptr };
+    LLLineEditor* mGroupLineEditor{ nullptr };
+    LLLineEditor* mCreatorLineEditor{ nullptr };
+    LLLineEditor* mLastOwnerLineEditor{ nullptr };
+    LLCheckBoxCtrl* mCheckboxRegex{ nullptr };
+
+private:
+    void onButtonClickedClear();
+
+    FSAreaSearch* mFSAreaSearch{ nullptr };
+
+    LLButton* mSearchButton{ nullptr };
+    LLButton* mClearButton{ nullptr };
+};
+
+
+//------------------------------------------------------------
+// Filter panel
+// "filter" the list to certion object types.
+//------------------------------------------------------------
+class FSPanelAreaSearchFilter
+:   public LLPanel
+{
+    LOG_CLASS(FSPanelAreaSearchFilter);
+public:
+    FSPanelAreaSearchFilter(FSAreaSearch* pointer);
+    virtual ~FSPanelAreaSearchFilter() = default;
+
+    bool postBuild() override;
+
+private:
+    void onCommitCheckbox();
+    void onCommitSpin();
+    void onCommitCombo();
+    void onButtonClickedSaveAsDefault();
+
+    FSAreaSearch* mFSAreaSearch{ nullptr };
+    LLCheckBoxCtrl* mCheckboxForSale{ nullptr };
+    LLCheckBoxCtrl* mCheckboxPhysical{ nullptr };
+    LLCheckBoxCtrl* mCheckboxTemporary{ nullptr };
+    LLCheckBoxCtrl* mCheckboxLocked{ nullptr };
+    LLCheckBoxCtrl* mCheckboxPhantom{ nullptr };
+    LLCheckBoxCtrl* mCheckboxMoaP{ nullptr };
+    LLCheckBoxCtrl* mCheckboxReflectionProbe{ nullptr };
+    LLCheckBoxCtrl* mCheckboxDistance{ nullptr };
+    LLSpinCtrl* mSpinDistanceMinValue{ nullptr };
+    LLSpinCtrl* mSpinDistanceMaxValue{ nullptr };
+    LLSpinCtrl* mSpinForSaleMinValue{ nullptr };
+    LLSpinCtrl* mSpinForSaleMaxValue{ nullptr };
+    LLButton* mButtonApply{ nullptr };
+    LLComboBox* mComboClickAction{ nullptr };
+    LLCheckBoxCtrl* mCheckboxAttachment{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludeAttachment{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludePhysics{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludetemporary{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludeReflectionProbes{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludeChildPrim{ nullptr };
+    LLCheckBoxCtrl* mCheckboxExcludeNeighborRegions{ nullptr };
+    LLCheckBoxCtrl* mCheckboxPermCopy{ nullptr };
+    LLCheckBoxCtrl* mCheckboxPermModify{ nullptr };
+    LLCheckBoxCtrl* mCheckboxPermTransfer{ nullptr };
+    LLCheckBoxCtrl* mCheckboxAgentParcelOnly{ nullptr };
+};
+
+
+//------------------------------------------------------------
+// Options panel
+//------------------------------------------------------------
+class FSPanelAreaSearchOptions
+:   public LLPanel
+{
+    LOG_CLASS(FSPanelAreaSearchOptions);
+public:
+    FSPanelAreaSearchOptions(FSAreaSearch* pointer);
+    virtual ~FSPanelAreaSearchOptions() = default;
+
+    bool postBuild() override;
+
+private:
+    void onCommitCheckboxDisplayColumn(LLUICtrl* ctrl, const LLSD& userdata);
+
+    FSAreaSearch* mFSAreaSearch{ nullptr };
+};
+
+
+//------------------------------------------------------------
+// Advanced panel
+//------------------------------------------------------------
+class FSPanelAreaSearchAdvanced
+:   public LLPanel
+{
+    LOG_CLASS(FSPanelAreaSearchAdvanced);
+public:
+    FSPanelAreaSearchAdvanced() = default;
+    virtual ~FSPanelAreaSearchAdvanced() = default;
+
+    bool postBuild() override;
+
+    LLCheckBoxCtrl* mCheckboxClickTouch{ nullptr };
+    LLCheckBoxCtrl* mCheckboxClickBuy{ nullptr };
+    LLCheckBoxCtrl* mCheckboxClickSit{ nullptr };
 };
 
 #endif // FS_AREASEARCH_H

@@ -848,7 +848,7 @@ bool popNow(Out& o)
     const sswin::Rect r = SSNewUIWindows::instance().rectOf(w);
     LLFloater::Params p = LLFloater::getDefaultParams();
     p.name              = "sl_newui_popout";
-    p.title             = osTitleOf(w); // (its OS window's: "Chat - Slipstream")
+    p.title             = osTitleOf(w); // (its OS window's: "Chat - Jorvik")
     p.rect              = LLRect(0, S32(ll_round(std::max(r.h, 160.f))), S32(ll_round(std::max(r.w, 240.f))), 0);
     p.min_width         = 240;
     p.min_height        = 160;

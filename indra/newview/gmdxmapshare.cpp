@@ -507,7 +507,7 @@ bool can_send()
     if (!SLBridge::instanceExists() || !SLBridge::instance().isReady())
     {
         const std::string why = SLBridge::instanceExists() ? SLBridge::instance().getReason() : std::string();
-        tip("Pings go through the #Slipstream Helper, which is not ready"
+        tip("Pings go through the #Jorvik Helper, which is not ready"
             + (why.empty() ? std::string(" yet: try again in a moment.") : ": " + why + "."));
         return false;
     }
@@ -681,7 +681,7 @@ void GMDXMapShare::init()
             LL_WARNS("GMDXMapShare") << "Helper low on memory (" << what << " bytes free): pings paused" << LL_ENDL;
             if (SLCombatFX::enabled())
                 tip("Your helper is low on memory: pings are paused until it has room again"
-                    " (take the #Slipstream Helper off and on if this stays).");
+                    " (take the #Jorvik Helper off and on if this stays).");
         });
 }
 

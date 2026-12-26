@@ -314,7 +314,7 @@ bool LLVKPerfCapture::startRawCapture(U32 seconds)
         mRawMetadata = LLFloaterReportBug::scrubText(headerText() + "\n" + statusLines());
         mRawDirectory = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "");
         const std::string stamp = LLDate::now().toHTTPDateString(std::string("%Y%m%d-%H%M%S"));
-        mRawPath = mRawDirectory + "slipstream-frames-" + stamp + "-"
+        mRawPath = mRawDirectory + "jorvik-frames-" + stamp + "-"
             + std::to_string(recordingFrame()) + ".csv";
     }
     catch (const std::exception&)
@@ -418,7 +418,7 @@ bool LLVKPerfCapture::rawTick(uint64_t completed_frame, double now, double dt_ms
                     return std::string("Could not finish raw CSV.");
                 }
                 std::vector<std::string> kept;
-                LLDirIterator iter(directory, "slipstream-frames-2*.csv");
+                LLDirIterator iter(directory, "jorvik-frames-2*.csv");
                 std::string found;
                 while (iter.next(found)) kept.push_back(found);
                 std::sort(kept.begin(), kept.end());
@@ -904,7 +904,7 @@ std::string LLVKPerfCapture::captureText() const
     const float fps = fsum > 0.0 ? (float)(1000.0 * (double)nf / fsum) : 0.f;
     const float low = onePercentLowFps(fr);
 
-    os << "Slipstream performance capture (format 1)\n";
+    os << "Jorvik performance capture (format 1)\n";
     os << "When: " << LLDate(mCapWallStart).toHTTPDateString(std::string("%Y-%m-%d %H:%M:%S UTC"))
        << ", " << mCapSeconds << " s, " << nf << " frames";
     if (mCapExcluded) os << " (" << mCapExcluded << " excluded: teleport / minimized)";
@@ -1070,9 +1070,9 @@ void LLVKPerfCapture::finishCapture()
 void LLVKPerfCapture::saveCapture(const std::string& text)
 {
     const std::string stamp = LLDate::now().toHTTPDateString(std::string("%Y%m%d-%H%M%S"));
-    const std::string name = "slipstream-perf-capture-" + stamp + ".txt";
+    const std::string name = "jorvik-perf-capture-" + stamp + ".txt";
     const std::string path = gDirUtilp->getExpandedFilename(LL_PATH_LOGS, name);
-    for (const std::string& p : { path, gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "slipstream-perf-capture-last.txt") })
+    for (const std::string& p : { path, gDirUtilp->getExpandedFilename(LL_PATH_LOGS, "jorvik-perf-capture-last.txt") })
     {
         llofstream out(p.c_str(), std::ios::out | std::ios::trunc);
         if (!out.is_open())
@@ -1085,7 +1085,7 @@ void LLVKPerfCapture::saveCapture(const std::string& text)
     mLastFile = path;
     // Keep the newest kMaxFiles timestamped captures (names sort by time).
     std::vector<std::string> kept;
-    LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "slipstream-perf-capture-2*.txt");
+    LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "jorvik-perf-capture-2*.txt");
     std::string found;
     while (iter.next(found)) kept.push_back(found);
     std::sort(kept.begin(), kept.end());

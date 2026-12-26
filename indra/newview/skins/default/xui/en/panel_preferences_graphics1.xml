@@ -466,7 +466,7 @@
     layout="topleft"
     left_pad="2"
     name="FxPresetCombo"
-    tool_tip="The effects preset in use (ReShade .ini, in ~/.slipstreamviewer/fx/presets)"
+    tool_tip="The effects preset in use (ReShade .ini, in ~/.jorvikviewer/fx/presets)"
     top_delta="-3"
     width="200" />
 

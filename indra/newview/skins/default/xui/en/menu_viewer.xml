@@ -948,17 +948,6 @@
              parameter="groups_panel" />
         </menu_item_check>
         <menu_item_check
-         label="Contacts"
-         name="Contacts"
-         shortcut="control|alt|shift|F">
-            <menu_item_check.on_check
-             function="Floater.Visible"
-             parameter="imcontacts" />
-            <menu_item_check.on_click
-             function="Floater.Toggle"
-             parameter="imcontacts" />
-        </menu_item_check>
-        <menu_item_check
          label="Nearby people"
          name="Active Speakers"
          shortcut="control|shift|A">
@@ -1109,6 +1098,13 @@
              function="Floater.Toggle"
              parameter="mini_map" />
         </menu_item_check>
+        <menu_item_call
+            label="Area Search"
+            name="world_area_search">
+          <menu_item_call.on_click
+              function="Floater.ToggleOrBringToFront"
+              parameter="area_search" />
+        </menu_item_call>
         <menu_item_call
             label="Sound Explorer"
             name="sound_explorer_menu_item">

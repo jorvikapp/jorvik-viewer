@@ -98,9 +98,15 @@ const U32 KICK_FLAGS_UNFREEZE   = 1 << 1;
 
 std::string getProfileURL(const std::string& agent_name, bool feed_only)
 {
+    const std::string base_url = LLGridManager::getInstance()->getWebProfileURL();
+    if (base_url.empty())
+    {
+        return std::string(); // this grid has no web profiles
+    }
+
     std::string url = "[WEB_PROFILE_URL][AGENT_NAME][FEED_ONLY]";
     LLSD subs;
-    subs["WEB_PROFILE_URL"] = LLGridManager::getInstance()->getWebProfileURL();
+    subs["WEB_PROFILE_URL"] = base_url;
     subs["AGENT_NAME"] = agent_name;
     subs["FEED_ONLY"] = feed_only ? "/?feed_only=true" : "";
     url = LLWeb::expandURLSubstitutions(url, subs);

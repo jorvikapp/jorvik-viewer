@@ -2121,6 +2121,13 @@ void BGFolderHttpHandler::processData(LLSD& content, LLCore::HttpResponse* respo
                 cat->setVersion(version);
                 cat->setDescendentCount(descendents);
                 cat->determineFolderType();
+                // Without AIS (OpenSim) nothing else asks for the folders inside
+                // a folder that had to be read again: they stayed unread, and
+                // looked empty, although the fetch was reported as complete.
+                if (getIsRecursive(parent_id))
+                {
+                    fetcher->deferDescendantReads(parent_id);
+                }
             }
         }
     }

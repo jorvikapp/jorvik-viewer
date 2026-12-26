@@ -38,8 +38,8 @@ const char* const kLoaderMissingLinux =
     "OpenXR runtime (SteamVR, Monado or WiVRn), then use Start in VR on the login screen again";
 // The Flatpak has no loader and no access to the host's VR runtime.
 const char* const kLoaderMissingFlatpak =
-    "VR is not available in the Flatpak version of Slipstream (the Flatpak sandbox cannot reach your "
-    "OpenXR runtime). For VR, install Slipstream from the tarball, the .deb or the Arch package";
+    "VR is not available in the Flatpak version of Jorvik (the Flatpak sandbox cannot reach your "
+    "OpenXR runtime). For VR, install Jorvik from the tarball, the .deb or the Arch package";
 
 bool inFlatpak()
 {
@@ -127,7 +127,7 @@ bool LLXrLoader::load(const std::string& viewerLibDir, std::string& why)
     if (!sLib)
     {
 #if LL_WINDOWS
-        why = std::string("this Slipstream install is incomplete: its OpenXR loader (") + name +
+        why = std::string("this Jorvik install is incomplete: its OpenXR loader (") + name +
               ") could not be loaded (" + errs + "). Reinstall the viewer";
 #else
         // (The dlopen errors go to the log only: the user needs the package name, not ld.so's text.)

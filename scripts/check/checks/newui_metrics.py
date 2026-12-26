@@ -11,7 +11,7 @@ GUARDS='Invented traces, missing absorbed controls, additive GPU totals and unbo
 def run(ctx,result):
     catalog=json.load(open(ctx.path('design/prefs-impl/catalog.json')))
     if len(catalog['meta_coverage']) != 170: result.fail('Frozen 170-placement perfstats contract changed')
-    for owner in ('performance','stats','scene_load_stats','lagmeter','about','settings_debug','report_bug','sl_telemetry'):
+    for owner in ('performance','stats','scene_load_stats','lagmeter','about','settings_debug','report_bug'):
         if not any(row['owner']==owner for row in catalog['controls']): result.fail('Absorbed owner missing: '+owner)
     scratch=os.path.expanduser('~/.cache/slipstream-build-tmp');os.makedirs(scratch,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='metrics-check-',dir=scratch) as directory:

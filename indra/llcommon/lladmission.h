@@ -59,10 +59,10 @@ inline const char* lladmission_refusal_reason(LLAdmission::Code code) noexcept
     switch (code)
     {
     case LLAdmission::Code::Accepted: return "";
-    case LLAdmission::Code::Busy: return "Slipstream is still busy with earlier inventory changes.";
-    case LLAdmission::Code::AllocationDeferred: return "Slipstream is short of memory for inventory work right now.";
+    case LLAdmission::Code::Busy: return "Jorvik is still busy with earlier inventory changes.";
+    case LLAdmission::Code::AllocationDeferred: return "Jorvik is short of memory for inventory work right now.";
     case LLAdmission::Code::Closed: return "You are logging out or disconnecting.";
-    case LLAdmission::Code::TooLarge: return "The change is larger than Slipstream can do in one step.";
+    case LLAdmission::Code::TooLarge: return "The change is larger than Jorvik can do in one step.";
     case LLAdmission::Code::Unavailable:
         return "The inventory service, or an item the change needs, is not available right now.";
     case LLAdmission::Code::Unsupported: return "This change cannot be made to these items.";

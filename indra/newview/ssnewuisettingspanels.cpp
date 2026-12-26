@@ -400,13 +400,13 @@ struct SSNewUISettingsPanels::Impl
             const auto state = session->read(*p);
             std::string commands;
             if (std::string_view(section.first) == "support_editor")
-                for (const char* action : { "copy_btn", "update_btn", "discord_icon" })
+                for (const char* action : { "copy_btn", "update_btn", "jorvik_icon" })
                     if (const auto* button = placement("about", action); button)
                     {
                         const auto s = session->read(*button);
                         if (s.visible)
                             commands += ssprefs::button(
-                                std::string_view(action) == "discord_icon" ? "Community" : s.label,
+                                std::string_view(action) == "jorvik_icon" ? "Jorvik chat" : s.label,
                                 "aboutAction('" + std::string(action) + "')",
                                 s.available && session->control(*button) && session->control(*button)->getEnabled());
                     }
@@ -1077,7 +1077,7 @@ bool SSNewUISettingsPanels::sync(const std::string& area, double now)
         return false;
     sssettings::CallbackGate::Update updating(m->callbacks);
     if (m->document != document || m->area != area
-        || !document->GetElementById(area == "About Slipstream" ? "aboutCards"
+        || !document->GetElementById(area == "About Jorvik" ? "aboutCards"
                 : area == "Debug settings"         ? "debugPanel"
                                              : "family-" + (m->monitor.empty() ? std::string("frame") : m->monitor)))
     {
@@ -1095,7 +1095,7 @@ bool SSNewUISettingsPanels::sync(const std::string& area, double now)
             return false;
         if (m->monitor.empty())
             root->SetProperty("overflow-y", sssettings::rowsOverflow(area));
-        if (area == "About Slipstream")
+        if (area == "About Jorvik")
             m->about();
         else if (area == "Debug settings")
         {
@@ -1147,7 +1147,7 @@ bool SSNewUISettingsPanels::sync(const std::string& area, double now)
         if (due || m->refilter || m->forceValue)
             m->debug();
     }
-    else if (area == "About Slipstream")
+    else if (area == "About Jorvik")
     {
         if (due)
             m->refreshAbout();

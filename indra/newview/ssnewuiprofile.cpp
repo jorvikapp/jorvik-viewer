@@ -40,6 +40,7 @@
 #include "llavatariconctrl.h"
 #include "llavatarnamecache.h"
 #include "llavatarpropertiesprocessor.h"
+#include "jvprofilenotes.h"
 #include "llcallingcard.h"
 #include "llcallbacklist.h"
 #include "lltrans.h"
@@ -687,7 +688,7 @@ private:
             set(mV.notes, d.notes, "notes");
             mNotesSeen = mV.notes;
         }
-        mNotesSaver.loaded = true; // (typing saves from now on: before, it would overwrite the notes)
+        mNotesSaver.loaded = jv_notes_loaded(mWho); // (typing saves from now on: before, it would overwrite the notes)
         if (mSelf)
         {
             ssprofile::Values reply = mSaved;

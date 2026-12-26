@@ -34,7 +34,6 @@
 
 #include "llfloaterpreference.h"
 #include "ssnewui.h"
-#include "sltelemetry.h"
 #include "fsdroptarget.h"
 #include "fscombathitmarker.h" // <GMDX> CombatFX
 #include "gmdxmapshare.h" // <GMDX> CombatFX pings
@@ -602,6 +601,10 @@ void LLFloaterPreference::saveAvatarProperties( void )
 
             LLCoros::instance().launch("saveAvatarPropertiesCoro",
                 boost::bind(saveAvatarPropertiesCoro, cap_url, allowPublish));
+        }
+        else if (LLAvatarPropertiesProcessor::getInstance()->sendOwnPropertiesUpdate(LLSD().with("allow_publish", allowPublish)))
+        {
+            mAllowPublish = allowPublish;
         }
     }
 }
@@ -3417,21 +3420,7 @@ public:
     bool postBuild() override
     {
         if (!LLPanelPreference::postBuild()) return false;
-        getChild<LLCheckBoxCtrl>("usage_statistics_enabled")->setValue(SLTelemetry::enabled());
-        getChild<LLCheckBoxCtrl>("usage_statistics_enabled")->setCommitCallback([this](LLUICtrl* ctrl, const LLSD&)
-        {
-            SLTelemetry::setConsent(ctrl->getValue().asBoolean());
-            getChild<LLCheckBoxCtrl>("usage_statistics_enabled")->setValue(SLTelemetry::enabled());
-        });
-        getChild<LLUICtrl>("usage_statistics_preview")->setCommitCallback([](LLUICtrl*, const LLSD&)
-        { LLFloaterReg::showInstance("sl_telemetry"); });
         return true;
-    }
-    void draw() override
-    {
-        getChild<LLCheckBoxCtrl>("usage_statistics_enabled")->setValue(SLTelemetry::enabled());
-        getChild<LLTextBox>("usage_statistics_queue")->setText("Reports waiting to send: " + std::to_string(SLTelemetry::queuedCount()));
-        LLPanelPreference::draw();
     }
     /*virtual*/ void saveSettings()
     {

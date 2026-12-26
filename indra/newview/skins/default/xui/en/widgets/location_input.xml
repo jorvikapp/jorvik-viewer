@@ -54,8 +54,8 @@
     />
   <for_sale_button
     name="for_sale_btn"
-    image_unselected="Parcel_ForSale_Light"
-    image_selected="Parcel_ForSale_Light"
+    image_unselected="Parcel_ForSale_Dark"
+    image_selected="Parcel_ForSale_Dark"
     width="22"
     height="18"
     follows="right|top"
@@ -69,7 +69,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_VoiceNo_Light"
+    image_name="Parcel_VoiceNo_Dark"
     />
   <fly_icon
     name="fly_icon"
@@ -77,7 +77,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_FlyNo_Light"
+    image_name="Parcel_FlyNo_Dark"
     />
   <push_icon
     name="push_icon"
@@ -85,7 +85,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_PushNo_Light"
+    image_name="Parcel_PushNo_Dark"
     />
   <build_icon
     name="build_icon"
@@ -93,7 +93,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_BuildNo_Light"
+    image_name="Parcel_BuildNo_Dark"
     />
   <scripts_icon
     name="scripts_icon"
@@ -101,7 +101,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_ScriptsNo_Light"
+    image_name="Parcel_ScriptsNo_Dark"
     />
   <damage_icon
     name="damage_icon"
@@ -118,7 +118,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Pathfinding_Dirty"
+    image_name="Pathfinding_Dirty_Dark"
     />
   <pathfinding_disabled_icon
     name="pathfinding_disabled_icon"
@@ -126,7 +126,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Pathfinding_Disabled"
+    image_name="Pathfinding_Disabled_Dark"
     />
   <!-- Default text color is invisible on top of nav bar background -->
   <damage_text
@@ -145,7 +145,7 @@
     height="18"
     top="21"
     follows="right|top"
-    image_name="Parcel_SeeAVsOff_Light"
+    image_name="Parcel_SeeAVsOff_Dark"
     />
   <combo_button
 		name="Location History"

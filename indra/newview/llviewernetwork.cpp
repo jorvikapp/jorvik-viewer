@@ -569,7 +569,14 @@ std::string LLGridManager::getWebProfileURL(const std::string& grid)
     std::string grid_name = getGrid(grid);
     if (!grid_name.empty())
     {
-        web_profile_url = mGridList[grid_name][GRID_WEB_PROFILE_VALUE].asString();
+        const LLSD& grid_info = mGridList[grid_name];
+        web_profile_url = grid_info[GRID_WEB_PROFILE_VALUE].asString();
+        // Grids saved by earlier versions have their "about" page here, which has no profiles.
+        if (grid_info[GRID_PLATFORM_VALUE].asString() == PLATFORM_OPENSIM
+            && web_profile_url == grid_info[GRID_ABOUT_URL_VALUE].asString())
+        {
+            web_profile_url.clear();
+        }
     }
     else
     {
@@ -897,7 +904,7 @@ bool LLGridManager::addOpenSimGrid(const LLSD& info, const std::string& base_uri
     }
     grid[GRID_HELPER_URI_VALUE] = with_trailing_slash(helper);
 
-    grid[GRID_WEB_PROFILE_VALUE] = page_uri(info, "about");
+    grid[GRID_WEB_PROFILE_VALUE] = std::string(); // OpenSim's grid info names no per-resident profile pages
     grid[GRID_ABOUT_URL_VALUE] = page_uri(info, "about");
     grid[GRID_HELP_URL_VALUE] = page_uri(info, "help");
     grid[GRID_REGISTER_URL_VALUE] = page_uri(info, "register");

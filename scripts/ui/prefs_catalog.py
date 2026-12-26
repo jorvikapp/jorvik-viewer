@@ -43,6 +43,8 @@ RESTART = {
 
 
 RETIRED_BINDINGS = {'RenderVKProjStochastic', 'RenderVKRTShadowMerge', 'RenderHiDPI', 'SlipstreamTextureMemoryMode'}
+# Jorvik collects no usage statistics.
+RETIRED_NAMES = {'usage_statistics_enabled', 'usage_statistics_preview'}
 
 def identity(c):
     return c['file'], c['name'], c['kind'], c['path']
@@ -86,7 +88,7 @@ def build():
     baseline = json.loads((DESIGN / 'inventory.json').read_text())
     # Settings the renderer deleted on purpose (rt-plan-3: merged RT shadows and the stochastic projector pass are
     # always on). The frozen audit keeps their rows; they leave the catalog instead of failing it.
-    baseline['controls'] = [c for c in baseline['controls'] if c.get('binding') not in RETIRED_BINDINGS]
+    baseline['controls'] = [c for c in baseline['controls'] if c.get('binding') not in RETIRED_BINDINGS and c['name'] not in RETIRED_NAMES]
     current = live_inventory()
     source_placements = len(current['controls'])
     # The design audit omitted these custom interactive widgets. Keep them explicit

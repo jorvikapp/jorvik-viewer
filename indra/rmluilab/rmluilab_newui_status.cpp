@@ -585,8 +585,8 @@ void moreMenu()
     gS.menuOn = "more";
     gS.rows   = { item("Search commands", "Ctrl+K"), sep(), item("Preferences", "Ctrl+P"), branch("Status bar"),
                   branch("Browse the classic menus"), sep(), item("Advanced menu", "Ctrl+Alt+D", true, true),
-                  item("Develop menu", "Ctrl+Alt+Q", true, false), sep(), item("Slipstream Help (wiki)"), item("Report Bug"),
-                  item("About Slipstream"), sep(), item("Exit Slipstream", "Ctrl+Q") };
+                  item("Develop menu", "Ctrl+Alt+Q", true, false), sep(), item("Jorvik Help (wiki)"), item("Report Bug"),
+                  item("About Jorvik"), sep(), item("Exit Jorvik", "Ctrl+Q") };
 }
 
 void balanceMenu()

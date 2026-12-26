@@ -279,7 +279,7 @@ int main(int argc,char** argv){try{
      // #prefsRows overflow), banners appearing / disappearing, a window resize. Each step asserts
      // the page scrolls to its last pixel with the wheel; the PNG is the page scrolled to the end.
      const bool toAbout=scene.find("about")!=std::string::npos,afterDebug=scene.find("debug")!=std::string::npos;
-     const std::string area=toAbout?"About Slipstream":"Performance";
+     const std::string area=toAbout?"About Jorvik":"Performance";
      const float panelW=std::min(1180.f,width/density-40),panelH=std::min(760.f,height/density-30);
      auto* doc=context->LoadDocumentFromMemory(markup(area,toAbout?about():sssettings::performanceShell(),panelW,panelH,false),"settings-round3");require(doc,"document");doc->Show();
      for(const char* id:{"prefsPresets","prefsGroups","prefsMetricSearch","prefsPerfNav","prefsPrevious","prefsNext","prefsToolbar"})show(doc,id,false);
@@ -295,7 +295,7 @@ int main(int argc,char** argv){try{
      // old (5818ee1cc3) and fixed. Only the fixed path may scroll after every predecessor; the
      // old one fails exactly when the previous page was Advanced / Debug (the owner's repro).
      if(!afterDebug){
-      const auto dedicated=[](const std::string& a){return a=="About Slipstream"||a=="Debug settings"||a=="Performance";};
+      const auto dedicated=[](const std::string& a){return a=="About Jorvik"||a=="Debug settings"||a=="Performance";};
       for(bool fixed:{false,true})for(const auto* from:ssprefs::kAreas){
        if(std::string(from)==area)continue;
        rows->RemoveProperty("overflow-y");std::string previous="Graphics";
@@ -329,7 +329,7 @@ int main(int argc,char** argv){try{
     const bool tipScene=scene.find("tip-")==0;const bool tipAbove=scene.find("tip-above-")==0;
     const std::string tipTab=tipScene?scene.substr(10,scene.find(':')-10):"",tipKey=tipScene?scene.substr(scene.find(':')+1):"";
     const bool otherArea=scene.find("area-")==0;const bool graphicsScene=scene.find("graphics-")==0||otherArea||tipScene;const bool wideGraphics=scene.find("graphics-wide-")==0;const bool holdScene=scene.find("-holds")!=std::string::npos;
-    std::string area=aboutScene?"About Slipstream":debug?"Debug settings":dropdown||graphicsScene?"Graphics":"Performance";
+    std::string area=aboutScene?"About Jorvik":debug?"Debug settings":dropdown||graphicsScene?"Graphics":"Performance";
     const float panelWidth=monitor?540:(scene=="performance-narrow"||(graphicsScene&&!wideGraphics))?std::min(1180.f,width/density-40):std::min(3200.f,width/density-40);
     std::string strip;
     std::string body=aboutScene?about():debug?sssettings::debugShell():dropdown?(scene.find("preset")!=std::string::npos?presets():dropdowns(scene.find("bottom")!=std::string::npos)):graphicsScene?std::string():sssettings::performanceShell(monitor?scene.substr(8):"");

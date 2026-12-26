@@ -24,8 +24,8 @@
  * and every GPU pass / CPU section, as a plain-text block -- hardware, driver and render
  * settings but no avatar / region names, positions or UUIDs (and the text goes through the
  * bug report's scrubber, LLFloaterReportBug::scrubText). Saved to the logs folder
- * (slipstream-perf-capture-<UTC time>.txt, the newest kMaxFiles kept, plus
- * slipstream-perf-capture-last.txt) and optionally copied to the clipboard.
+ * (jorvik-perf-capture-<UTC time>.txt, the newest kMaxFiles kept, plus
+ * jorvik-perf-capture-last.txt) and optionally copied to the clipboard.
  *
  * Raw mode (startRawCapture): fixed numeric arena, no legacy live accumulation, original
  * recording boundary IDs through the GPU query ring, explicit missing samples, bounded

@@ -100,7 +100,7 @@ std::string valueLabel(const RiskySetting& r, S32 v)
 std::string filePath()
 {
     LLAppViewer* app = LLAppViewer::instance();
-    const std::string base = app ? app->getInstanceLogBaseName() : std::string("Slipstream");
+    const std::string base = app ? app->getInstanceLogBaseName() : std::string("Jorvik");
     return gDirUtilp->getExpandedFilename(LL_PATH_LOGS, base + ".risky_settings");
 }
 
@@ -322,7 +322,7 @@ bool vrStartup(bool second_instance, bool forced)
         doOnIdleOneTime([]()
         {
             LLSD args;
-            args["MESSAGE"] = "Slipstream closed while starting VR last time; started on the desktop. "
+            args["MESSAGE"] = "Jorvik closed while starting VR last time; started on the desktop. "
                               "Use Start in VR to try again.";
             LLNotificationsUtil::add("GenericAlert", args);
         });

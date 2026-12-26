@@ -53,7 +53,7 @@
         <key>EnableDiscord</key>
         <string>No Discord integration</string>
         <key>FSAO</key>
-        <string>Firestorm AO sets in #Firestorm/#AO are used by the Slipstream AO as they are; set its options in the AO editor</string>
+        <string>Firestorm AO sets in #Firestorm/#AO are used by the Jorvik AO as they are; set its options in the AO editor</string>
         <key>PlayModeUISnd</key>
         <string>Per-sound play switches are not implemented (sounds always play when set)</string>
         <key>FSShowConvoAndRadarInML</key>
@@ -63,7 +63,7 @@
         <key>WL</key>
         <string>Black Dragon Windlight tuning (GL)</string>
         <key>LockAOFolders</key>
-        <string>The Slipstream AO does not lock its folders</string>
+        <string>The Jorvik AO does not lock its folders</string>
         <key>FSColorClienttags</key>
         <string>No client tags</string>
         <key>FSRadarEnhanceByBridge</key>
@@ -73,7 +73,7 @@
         <key>FSEnableDiscord</key>
         <string>No Discord integration</string>
         <key>UseLSLBridge</key>
-        <string>No LSL client bridge in Slipstream</string>
+        <string>No LSL client bridge in Jorvik</string>
         <key>UseMoveLock</key>
         <string>No LSL client bridge (movelock)</string>
         <key>FSBeam</key>
@@ -81,9 +81,9 @@
         <key>FSContactList</key>
         <string>Contact list layout differs</string>
         <key>PauseAO</key>
-        <string>Pause the Slipstream AO in its control window or with /ao pause</string>
+        <string>Pause the Jorvik AO in its control window or with /ao pause</string>
         <key>FSAreaSearch_</key>
-        <string>Area Search keeps its filters in its own setting (Any / Only / Hide per property)</string>
+        <string>Set these in Area Search under Filter, then press Save as Default</string>
         <key>FSSnapshot</key>
         <string>Snapshot framing options are not implemented</string>
         <key>FSBuildPrefs_</key>
@@ -95,7 +95,7 @@
         <key>ExodusFlickr</key>
         <string>No Flickr integration (tokens are never imported)</string>
         <key>UseAO</key>
-        <string>Turn the Slipstream AO on in its control window or with /ao on</string>
+        <string>Turn the Jorvik AO on in its control window or with /ao on</string>
         <key>FSGrowl</key>
         <string>No Growl / desktop notifications</string>
         <key>FSStatusBar</key>

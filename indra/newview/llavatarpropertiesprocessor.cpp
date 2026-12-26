@@ -43,6 +43,77 @@
 #include "lltrans.h"
 #include "llui.h"               // LLUI::getLanguage()
 #include "message.h"
+#include "llnotificationsutil.h"
+#include "lltimer.h"
+#include "jvprofilenotes.h"
+#include "llcallbacklist.h" // doAfterInterval
+
+namespace
+{
+// Without the AgentProfile capability (OpenSim) a profile, its picks list and the notes come as
+// three UDP replies, in any order. They wait here for each other, so observers get them at once.
+struct UdpProfile
+{
+    U32 request = 0;
+    bool have_data = false;
+    bool have_picks = false;
+    bool have_notes = false;
+    bool delivered = false; // shown without the parts that had not come: those follow when they do
+    LLAvatarData data;
+    LLAvatarData::picks_list_t picks;
+    std::string notes;
+};
+std::map<LLUUID, UdpProfile> sUdpProfiles;
+uuid_set_t sUdpNotesLoaded; // residents whose stored notes were in the profile last handed out
+U32 sUdpProfileRequests = 0;
+constexpr F32 PARTS_WAIT_SECONDS = 3.f; // then the profile is shown without what is missing
+
+// The profile to hand to the observers, when all its parts are here (or with what is, if `force`).
+bool take_udp_profile(const LLUUID& avatar_id, bool force, LLAvatarData& out)
+{
+    auto it = sUdpProfiles.find(avatar_id);
+    if (it == sUdpProfiles.end() || !it->second.have_data)
+    {
+        return false;
+    }
+    UdpProfile& profile = it->second;
+    const bool complete = profile.have_picks && profile.have_notes;
+    if (!complete && !force && !profile.delivered)
+    {
+        return false;
+    }
+    out = profile.data;
+    out.picks_list = profile.picks;
+    out.notes = profile.notes;
+    if (profile.have_notes)
+    {
+        sUdpNotesLoaded.insert(avatar_id);
+    }
+    else
+    {
+        sUdpNotesLoaded.erase(avatar_id);
+    }
+    profile.delivered = true;
+    if (complete)
+    {
+        sUdpProfiles.erase(it);
+    }
+    return true;
+}
+
+// Asks for the own picks again after one was saved or deleted.
+void refresh_own_picks()
+{
+    if (!gAgent.getRegionCapability("AgentProfile").empty())
+    {
+        LLAgentPicksInfo::getInstance()->requestNumberOfPicks();
+        return;
+    }
+    // Over UDP the list could be read before the change is stored, and a new pick would vanish.
+    constexpr F32 STORE_SECONDS = 2.f;
+    doAfterInterval([]() { LLAgentPicksInfo::getInstance()->requestNumberOfPicks(); }, STORE_SECONDS);
+}
+}
 
 LLAvatarPropertiesProcessor::LLAvatarPropertiesProcessor()
 {
@@ -129,7 +200,12 @@ void LLAvatarPropertiesProcessor::sendRequest(const LLUUID& avatar_id, EAvatarPr
             // OpenSim grids have no AgentProfile capability: ask over UDP
             // instead. processAvatarPropertiesReply() hands the reply to the
             // APT_PROPERTIES observers too, so the profile panel fills in.
+            UdpProfile& profile = sUdpProfiles[avatar_id];
+            profile = UdpProfile();
+            profile.request = ++sUdpProfileRequests;
             addPendingRequest(avatar_id, APT_PROPERTIES);
+            sendAvatarLegacyPicksRequest(avatar_id);
+            sendAvatarLegacyNotesRequest(avatar_id);
             sendAvatarPropertiesRequestMessage(avatar_id);
         }
         return;
@@ -424,6 +500,23 @@ void LLAvatarPropertiesProcessor::processAvatarLegacyPropertiesReply(LLMessageSy
         msg->getStringFast(_PREHASH_PropertiesData, _PREHASH_CharterMember, avatar_data.caption_text);
     }
     LLAvatarPropertiesProcessor* self = getInstance();
+    if (avatar_data.avatar_id == gAgentID)
+    {
+        constexpr F64 SAVE_SETTLE_SECONDS = 10.0;
+        if (self->mOwnPropertiesSavedAt > 0.0
+            && LLTimer::getTotalSeconds() - self->mOwnPropertiesSavedAt < SAVE_SETTLE_SECONDS)
+        {
+            const LLAvatarLegacyData& own = self->mOwnProperties;
+            avatar_data.image_id = own.image_id;
+            avatar_data.fl_image_id = own.fl_image_id;
+            avatar_data.about_text = own.about_text;
+            avatar_data.fl_about_text = own.fl_about_text;
+            avatar_data.profile_url = own.profile_url;
+            avatar_data.flags = (avatar_data.flags & ~AVATAR_ALLOW_PUBLISH) | (own.flags & AVATAR_ALLOW_PUBLISH);
+        }
+        self->mOwnProperties = avatar_data;
+        self->mHaveOwnProperties = true;
+    }
     // Request processed, no longer pending
     self->removePendingRequest(avatar_data.avatar_id, APT_PROPERTIES_LEGACY);
     self->notifyObservers(avatar_data.avatar_id, &avatar_data, APT_PROPERTIES_LEGACY);
@@ -436,7 +529,35 @@ void LLAvatarPropertiesProcessor::processAvatarLegacyPropertiesReply(LLMessageSy
         full_data.hide_age = false;
         full_data.allow_publish = (avatar_data.flags & AVATAR_ALLOW_PUBLISH) != 0;
         self->removePendingRequest(avatar_data.avatar_id, APT_PROPERTIES);
-        self->notifyObservers(avatar_data.avatar_id, &full_data, APT_PROPERTIES);
+
+        const LLUUID avatar_id = avatar_data.avatar_id;
+        auto it = sUdpProfiles.find(avatar_id);
+        if (it != sUdpProfiles.end())
+        {
+            it->second.data = full_data;
+            it->second.have_data = true;
+            const U32 request = it->second.request;
+            if (!take_udp_profile(avatar_id, false, full_data))
+            {
+                doAfterInterval([avatar_id, request]()
+                {
+                    auto it = sUdpProfiles.find(avatar_id);
+                    if (it == sUdpProfiles.end() || it->second.request != request || it->second.delivered)
+                    {
+                        return;
+                    }
+                    LL_WARNS("AvatarProperties") << "Profile of " << avatar_id << " came without"
+                        << (it->second.have_picks ? "" : " picks") << (it->second.have_notes ? "" : " notes") << LL_ENDL;
+                    LLAvatarData data;
+                    if (take_udp_profile(avatar_id, true, data))
+                    {
+                        LLAvatarPropertiesProcessor::instance().notifyObservers(avatar_id, &data, APT_PROPERTIES);
+                    }
+                }, PARTS_WAIT_SECONDS);
+                return;
+            }
+        }
+        self->notifyObservers(avatar_id, &full_data, APT_PROPERTIES);
     }
 }
 
@@ -525,7 +646,63 @@ void LLAvatarPropertiesProcessor::processClassifiedInfoReply(LLMessageSystem* ms
 
 void LLAvatarPropertiesProcessor::processAvatarNotesReply(LLMessageSystem* msg, void**)
 {
-    // Deprecated, new "AgentProfile" allows larger notes
+    LLAvatarNotes notes;
+    msg->getUUID(_PREHASH_AgentData, _PREHASH_AgentID, notes.agent_id);
+    msg->getUUID(_PREHASH_Data, _PREHASH_TargetID, notes.target_id);
+    msg->getString(_PREHASH_Data, _PREHASH_Notes, notes.notes);
+    // (the text is private: only its length is logged)
+    LL_INFOS("AvatarProperties") << "Notes for " << notes.target_id << ": " << notes.notes.size() << " bytes" << LL_ENDL;
+
+    LLAvatarPropertiesProcessor* self = getInstance();
+    self->removePendingRequest(notes.target_id, APT_NOTES);
+    self->notifyObservers(notes.target_id, &notes, APT_NOTES); // the radar
+
+    auto it = sUdpProfiles.find(notes.target_id);
+    if (it == sUdpProfiles.end())
+    {
+        return; // not asked for along with a profile
+    }
+    it->second.notes = notes.notes;
+    it->second.have_notes = true;
+    LLAvatarData data;
+    if (take_udp_profile(notes.target_id, false, data))
+    {
+        self->notifyObservers(notes.target_id, &data, APT_PROPERTIES);
+    }
+}
+
+bool jv_notes_loaded(const LLUUID& avatar_id)
+{
+    return !gAgent.getRegionCapability("AgentProfile").empty() || sUdpNotesLoaded.contains(avatar_id);
+}
+
+bool jv_save_notes(const LLUUID& avatar_id, const std::string& notes)
+{
+    if (!sUdpNotesLoaded.contains(avatar_id))
+    {
+        LL_WARNS("AvatarProperties") << "Notes not saved: the stored ones have not loaded" << LL_ENDL;
+        return false;
+    }
+
+    constexpr S32 MAX_NOTES_BYTES = 3000; // one UDP packet
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_AvatarNotesUpdate);
+    msg->nextBlockFast(_PREHASH_AgentData);
+    msg->addUUIDFast(_PREHASH_AgentID, gAgentID);
+    msg->addUUIDFast(_PREHASH_SessionID, gAgentSessionID);
+    msg->nextBlockFast(_PREHASH_Data);
+    msg->addUUIDFast(_PREHASH_TargetID, avatar_id);
+    msg->addStringFast(_PREHASH_Notes, utf8str_truncate(notes, MAX_NOTES_BYTES));
+    gAgent.sendReliableMessage();
+    LL_INFOS("AvatarProperties") << "Notes for " << avatar_id << " sent to the grid" << LL_ENDL;
+
+    if ((S32)notes.size() > MAX_NOTES_BYTES)
+    {
+        LLSD args;
+        args["MESSAGE"] = LLTrans::getString("ProfileTextCut");
+        LLNotificationsUtil::add("GenericAlert", args);
+    }
+    return true;
 }
 
 void LLAvatarPropertiesProcessor::processAvatarPicksReply(LLMessageSystem* msg, void**)
@@ -535,7 +712,36 @@ void LLAvatarPropertiesProcessor::processAvatarPicksReply(LLMessageSystem* msg, 
     msg->getUUID(_PREHASH_AgentData, _PREHASH_AgentID, agent_id);
     msg->getUUID(_PREHASH_AgentData, _PREHASH_TargetID, target_id);
 
-    LL_DEBUGS("AvatarProperties") << "Received AvatarPicksReply for " << target_id << LL_ENDL;
+    LLAvatarData::picks_list_t picks;
+    const S32 count = msg->getNumberOfBlocks(_PREHASH_Data);
+    for (S32 i = 0; i < count; ++i)
+    {
+        LLUUID pick_id;
+        std::string pick_name;
+        msg->getUUID(_PREHASH_Data, _PREHASH_PickID, pick_id, i);
+        msg->getString(_PREHASH_Data, _PREHASH_PickName, pick_name, i);
+        if (pick_id.notNull())
+        {
+            picks.emplace_back(pick_id, pick_name);
+        }
+    }
+    LL_INFOS("AvatarProperties") << "Picks list for " << target_id << ": " << picks.size() << LL_ENDL;
+
+    LLAvatarPropertiesProcessor* self = getInstance();
+    self->removePendingRequest(target_id, APT_PICKS);
+
+    auto it = sUdpProfiles.find(target_id);
+    if (it == sUdpProfiles.end())
+    {
+        return; // not asked for along with a profile
+    }
+    it->second.picks = std::move(picks);
+    it->second.have_picks = true;
+    LLAvatarData data;
+    if (take_udp_profile(target_id, false, data))
+    {
+        self->notifyObservers(target_id, &data, APT_PROPERTIES);
+    }
 }
 
 void LLAvatarPropertiesProcessor::processPickInfoReply(LLMessageSystem* msg, void**)
@@ -642,7 +848,7 @@ void LLAvatarPropertiesProcessor::sendPickDelete( const LLUUID& pick_id )
     msg->addUUID(_PREHASH_PickID, pick_id);
     gAgent.sendReliableMessage();
 
-    LLAgentPicksInfo::getInstance()->requestNumberOfPicks();
+    refresh_own_picks();
     LLAgentPicksInfo::getInstance()->decrementNumberOfPicks();
 }
 
@@ -694,7 +900,7 @@ void LLAvatarPropertiesProcessor::sendPickInfoUpdate(const LLPickData* new_pick)
     msg->addBOOL(_PREHASH_Enabled, new_pick->enabled);
     gAgent.sendReliableMessage();
 
-    LLAgentPicksInfo::getInstance()->requestNumberOfPicks();
+    refresh_own_picks();
 }
 
 void LLAvatarPropertiesProcessor::sendClassifiedInfoUpdate(const LLAvatarClassifiedInfo* c_data)
@@ -746,6 +952,101 @@ void LLAvatarPropertiesProcessor::sendInterestsInfoUpdate(const LLLegacyInterest
     msg->addString(_PREHASH_LanguagesText, interests_data->languages_text);
 
     gAgent.sendReliableMessage();
+}
+
+bool LLAvatarPropertiesProcessor::sendOwnPropertiesUpdate(const LLSD& changes)
+{
+    if (!mHaveOwnProperties)
+    {
+        LL_WARNS("AvatarProperties") << "Profile not saved: the current one has not arrived yet" << LL_ENDL;
+        sendAvatarLegacyPropertiesRequest(gAgentID);
+        return false;
+    }
+
+    // What fits the message: one-byte lengths, and one UDP packet for all of it.
+    constexpr S32 MAX_SHORT_BYTES = 254;
+    constexpr S32 MAX_ABOUT_BYTES = 3000;
+    bool cut = false;
+    auto fit = [&cut](const std::string& text, S32 max_bytes)
+    {
+        cut = cut || (S32)text.size() > max_bytes;
+        return utf8str_truncate(text, max_bytes);
+    };
+
+    LLAvatarLegacyData own = mOwnProperties;
+    for (LLSD::map_const_iterator it = changes.beginMap(); it != changes.endMap(); ++it)
+    {
+        const std::string& field = it->first;
+        const LLSD& value = it->second;
+        if (field == "sl_about_text")
+        {
+            own.about_text = fit(value.asString(), MAX_ABOUT_BYTES);
+        }
+        else if (field == "fl_about_text")
+        {
+            own.fl_about_text = fit(value.asString(), MAX_SHORT_BYTES);
+        }
+        else if (field == "profile_url")
+        {
+            own.profile_url = fit(value.asString(), MAX_SHORT_BYTES);
+        }
+        else if (field == "sl_image_id")
+        {
+            own.image_id = value.asUUID();
+        }
+        else if (field == "fl_image_id")
+        {
+            own.fl_image_id = value.asUUID();
+        }
+        else if (field == "allow_publish")
+        {
+            own.flags = value.asBoolean() ? (own.flags | AVATAR_ALLOW_PUBLISH) : (own.flags & ~AVATAR_ALLOW_PUBLISH);
+        }
+        else
+        {
+            LL_WARNS("AvatarProperties") << "Profile not saved: this grid cannot store " << field << LL_ENDL;
+            return false;
+        }
+    }
+
+    mOwnProperties = own;
+    mOwnPropertiesSavedAt = LLTimer::getTotalSeconds();
+    if (!mOwnPropertiesSendQueued)
+    {
+        // Fields saved together go out as one message: two could be handled in the wrong order.
+        mOwnPropertiesSendQueued = true;
+        LLAppViewer::instance()->postToMainCoro([]() { LLAvatarPropertiesProcessor::instance().sendOwnPropertiesNow(); });
+    }
+
+    if (cut)
+    {
+        LLSD args;
+        args["MESSAGE"] = LLTrans::getString("ProfileTextCut");
+        LLNotificationsUtil::add("GenericAlert", args);
+    }
+    return true;
+}
+
+void LLAvatarPropertiesProcessor::sendOwnPropertiesNow()
+{
+    mOwnPropertiesSendQueued = false;
+    const LLAvatarLegacyData& own = mOwnProperties;
+
+    LLMessageSystem* msg = gMessageSystem;
+    msg->newMessageFast(_PREHASH_AvatarPropertiesUpdate);
+    msg->nextBlockFast(_PREHASH_AgentData);
+    msg->addUUIDFast(_PREHASH_AgentID, gAgentID);
+    msg->addUUIDFast(_PREHASH_SessionID, gAgentSessionID);
+    msg->nextBlockFast(_PREHASH_PropertiesData);
+    msg->addUUIDFast(_PREHASH_ImageID, own.image_id);
+    msg->addUUIDFast(_PREHASH_FLImageID, own.fl_image_id);
+    msg->addStringFast(_PREHASH_AboutText, own.about_text);
+    msg->addStringFast(_PREHASH_FLAboutText, own.fl_about_text);
+    msg->addBOOLFast(_PREHASH_AllowPublish, (own.flags & AVATAR_ALLOW_PUBLISH) != 0);
+    msg->addBOOLFast(_PREHASH_MaturePublish, (own.flags & AVATAR_MATURE_PUBLISH) != 0);
+    msg->addStringFast(_PREHASH_ProfileURL, own.profile_url);
+    gAgent.sendReliableMessage();
+    LL_INFOS("AvatarProperties") << "Profile sent to the grid" << LL_ENDL;
 }
 
 void LLAvatarPropertiesProcessor::sendPickInfoRequest(const LLUUID& creator_id, const LLUUID& pick_id)

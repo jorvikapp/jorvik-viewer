@@ -8,7 +8,7 @@
 	<!-- Default Args - these arguments will be replaced in all strings -->
 	<string name="SECOND_LIFE">Second Life</string>
     <string name="APP_NAME">Jorvik Viewer</string>
-	<string name="CAPITALIZED_APP_NAME">SLIPSTREAM</string>
+	<string name="CAPITALIZED_APP_NAME">JORVIK</string>
 	<string name="SECOND_LIFE_GRID">Second Life Grid</string>
 	<string name="SUPPORT_SITE">Second Life Support Portal</string>
 
@@ -140,6 +140,8 @@ Voice Server Version: [VOICE_VERSION]
 	<string name="GridErrBuiltin">That is one of the built-in Second Life grids.</string>
 	<string name="GridErrExists">A grid with that name already exists.</string>
 	<string name="GridErrSecondLifeLogin">That is the login address of a Second Life grid.</string>
+	<string name="ProfileTextCut">That text is longer than this grid can store, so only the first part was saved.</string>
+	<string name="NotesNotSaved">Your notes were not saved, because the ones already stored have not loaded yet. Copy your text, then close this profile and open it again.</string>
 	<string name="GridErrAdd">The grid could not be added.</string>
 	<string name="GridErrSave">The grid was added, but grids.xml could not be saved, so it will be gone next session.</string>
 	<string name="GridFetchNoURI">Enter the grid's login address, for example login.osgrid.org.</string>
@@ -5194,17 +5196,17 @@ Sections not recognised (skipped): [SECTIONS]</string>
   <string name="AutoTuneLever_upscale_p">Upscaling (FSR)</string>
   <string name="AutoTuneLever_volume_lod">Object detail</string>
 
-  <!-- #425: Area Search > Script Info through the #Slipstream Helper -->
-  <string name="SLScriptInfoTip">Show the script count, script memory and script time of the selected objects in nearby chat (asked through the #Slipstream Helper, which is worn while needed)</string>
-  <string name="SLScriptInfoUnavailableTip">Unavailable: the #Slipstream Helper cannot run here ([REASON])</string>
+  <!-- #425: Area Search > Script Info through the #Jorvik Helper -->
+  <string name="SLScriptInfoTip">Show the script count, script memory and script time of the selected objects in nearby chat (asked through the #Jorvik Helper, which is worn while needed)</string>
+  <string name="SLScriptInfoUnavailableTip">Unavailable: the #Jorvik Helper cannot run here ([REASON])</string>
   <string name="SLScriptInfoNoRegion">Not connected to a region</string>
-  <string name="SLScriptInfoStarting">Script info: starting the #Slipstream Helper...</string>
+  <string name="SLScriptInfoStarting">Script info: starting the #Jorvik Helper...</string>
   <string name="SLScriptInfoObject">Script info: '[NAME]': [RUNNING]/[TOTAL] running scripts, [MEMORY] KB script memory limit, [TIME] ms script time.</string>
   <string name="SLScriptInfoTotal">Script info, [COUNT] objects in total: [RUNNING]/[TOTAL] running scripts, [MEMORY] KB script memory limit, [TIME] ms script time.</string>
   <string name="SLScriptInfoNotFound">Script info: '[NAME]': not found in this region.</string>
-  <string name="SLScriptInfoNoAnswer">Script info: '[NAME]': no answer from the #Slipstream Helper.</string>
+  <string name="SLScriptInfoNoAnswer">Script info: '[NAME]': no answer from the #Jorvik Helper.</string>
   <string name="SLScriptInfoFailed">Script info is unavailable: [REASON]</string>
-  <string name="SLScriptInfoNoStart">the #Slipstream Helper did not start</string>
+  <string name="SLScriptInfoNoStart">the #Jorvik Helper did not start</string>
   <string name="SLScriptInfoTooMany">Script info: too many objects requested at once; [COUNT] were skipped.</string>
   <!-- glTF export (#908) -->
   <string name="GLTFExportStatusProperties">Requesting object permissions from the region...</string>

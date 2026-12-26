@@ -155,7 +155,7 @@ bool LLVRBodyShare::active()
             sS.lines = sS.fulls = sS.bones = 0;
             sS.bytes = 0;
             sS.pelvisLogged = false;
-            LL_INFOS("VRBody") << "body share on:your VR body goes out through Pose Studio sharing (Slipstream viewers with the helper)"
+            LL_INFOS("VRBody") << "body share on:your VR body goes out through Pose Studio sharing (Jorvik viewers with the helper)"
                                << LL_ENDL;
         }
         else

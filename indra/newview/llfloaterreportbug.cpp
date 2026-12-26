@@ -199,7 +199,7 @@ namespace
         sQueried = true;
 
         VkApplicationInfo app{ VK_STRUCTURE_TYPE_APPLICATION_INFO };
-        app.pApplicationName = "Slipstream report";
+        app.pApplicationName = "Jorvik report";
         app.apiVersion = VK_API_VERSION_1_2;
         VkInstanceCreateInfo ci{ VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO };
         ci.pApplicationInfo = &app;
@@ -309,7 +309,7 @@ namespace
     // A dotted quad right after a version cue is a version, not an address:
     // "Version: Slipstream Beta 1.1.0.9", "build 1.2.3.4", "SecondLife/1.1.0.9".
     const boost::regex VERSION_CUE("(?:\\b(?:version|ver|build)\\b"
-                                   "|\\b(?:slipstream|alchemy|second ?life)(?:[ _-]?(?:beta|release|alpha|test|develop|nightly|project|os)\\b)*)"
+                                   "|\\b(?:jorvik(?: viewer)?|slipstream|alchemy|second ?life)(?:[ _-]?(?:beta|release|alpha|test|develop|nightly|project|os)\\b)*)"
                                    "[\\s:=/#(]*$",
                                    boost::regex::icase);
     const boost::regex SCRUB_IPV6("(?<![\\w:])(?=[0-9a-fA-F:]*\\d)(?:[0-9a-fA-F]{1,4}:){3,7}[0-9a-fA-F]{1,4}(?![\\w:])"
@@ -879,7 +879,7 @@ namespace
         return days * 86400 + h * 3600 + mi * 60 + se;
     }
 
-    // #1497: the device-loss report (slipstream_gpu_lost_last.txt) goes into a report only when
+    // #1497: the device-loss report (jorvik_gpu_lost_last.txt) goes into a report only when
     // it belongs to the failed session(s) the report covers: written (file time) at or after the
     // start of the earliest of them -- the previous session's log (`main_path` in crash mode), or
     // the session before it when that one ended badly too (#790, detect_previous). One stale file
@@ -947,7 +947,7 @@ namespace
         }
         if (!lost.empty())
         {
-            excerpt += "\n--- graphics device loss report (slipstream_gpu_lost_last.txt) ---\n" + lost;
+            excerpt += "\n--- graphics device loss report (jorvik_gpu_lost_last.txt) ---\n" + lost;
             lines_out += lost_lines + 2;
         }
         return excerpt;
@@ -1079,7 +1079,7 @@ namespace
 #endif
         char stamp[32];
         strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tmv);
-        return std::string("Slipstream-crash-") + stamp + ".log";
+        return std::string("Jorvik-crash-") + stamp + ".log";
     }
 
     // The kept log (keepCrashLog) of the session BEFORE the one in `old_log`: the newest
@@ -1089,7 +1089,7 @@ namespace
         const std::string own = crash_log_name_for(old_log);
         if (own.empty()) return std::string();
         std::vector<std::string> kept;
-        LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "Slipstream-crash-*.log");
+        LLDirIterator iter(gDirUtilp->getExpandedFilename(LL_PATH_LOGS, ""), "Jorvik-crash-*.log");
         std::string found;
         while (iter.next(found))
         {
@@ -1102,7 +1102,7 @@ namespace
         auto when = [](const std::string& name) -> time_t
         {
             int Y = 0, M = 0, D = 0, h = 0, m = 0, sec = 0;
-            if (std::sscanf(name.c_str(), "Slipstream-crash-%4d%2d%2d-%2d%2d%2d", &Y, &M, &D, &h, &m, &sec) != 6) return 0;
+            if (std::sscanf(name.c_str(), "Jorvik-crash-%4d%2d%2d-%2d%2d%2d", &Y, &M, &D, &h, &m, &sec) != 6) return 0;
             struct tm tmv{};
             tmv.tm_year = Y - 1900; tmv.tm_mon = M - 1; tmv.tm_mday = D;
             tmv.tm_hour = h; tmv.tm_min = m; tmv.tm_sec = sec; tmv.tm_isdst = -1;
@@ -1113,7 +1113,7 @@ namespace
         return gDirUtilp->getExpandedFilename(LL_PATH_LOGS, kept.back());
     }
 
-    // The last device-loss report (slipstream_gpu_lost_last.txt: what failed, the GPU
+    // The last device-loss report (jorvik_gpu_lost_last.txt: what failed, the GPU
     // breadcrumbs / fault info, the viewer state), scrubbed and budgeted.
     std::string gpu_lost_report_excerpt(const std::string& path, const std::vector<std::string>& names,
                                         S32& lines_out)
@@ -1596,10 +1596,10 @@ void LLFloaterReportBug::refreshLog()
     if (!previous_log.empty() && previous_log != current_log)
         diagnostic_paths.emplace_back("previous", previous_log);
     const S32 slot = app->getInstanceSlot();
-    const std::string lost_name = slot > 1 ? llformat("slipstream_gpu_lost-%d.txt", slot)
-                                           : "slipstream_gpu_lost.txt";
-    const std::string lost_last_name = slot > 1 ? llformat("slipstream_gpu_lost_last-%d.txt", slot)
-                                                : "slipstream_gpu_lost_last.txt";
+    const std::string lost_name = slot > 1 ? llformat("jorvik_gpu_lost-%d.txt", slot)
+                                           : "jorvik_gpu_lost.txt";
+    const std::string lost_last_name = slot > 1 ? llformat("jorvik_gpu_lost_last-%d.txt", slot)
+                                                : "jorvik_gpu_lost_last.txt";
     diagnostic_paths.emplace_back("gpu_lost", gDirUtilp->getExpandedFilename(LL_PATH_LOGS, lost_name));
     if (crash_report)
         diagnostic_paths.emplace_back("gpu_lost_last", gDirUtilp->getExpandedFilename(LL_PATH_LOGS, lost_last_name));

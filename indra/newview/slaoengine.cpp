@@ -66,6 +66,7 @@
 #include "lltrans.h"
 #include "llviewercontrol.h"
 #include "llviewerinventory.h"
+#include "llviewernetwork.h"
 #include "llviewerobject.h"
 #include "llviewerobjectlist.h"
 #include "llviewerregion.h"
@@ -1844,6 +1845,16 @@ void SLAOEngine::onRegionChanged()
     }
     mDefaultStopTimes.clear();
     mOwnStopped.clear();    // the old region's list is gone
+    // OpenSim: an animation one grid could not find may well exist on the next
+    if (!mBadAnims.empty() && LLGridManager::getInstance()->isOpenSimGrid())
+    {
+        for (const LLUUID& id : mBadAnims)
+        {
+            mFetchRequested.erase(id);
+        }
+        mBadAnims.clear();
+        preloadSet();
+    }
     resendOnArrival();
 }
 

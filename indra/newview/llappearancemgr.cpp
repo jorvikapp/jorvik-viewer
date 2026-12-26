@@ -490,7 +490,7 @@ void LLAppearanceMgr::pauseMutationSource(const std::shared_ptr<MutationSource>&
         args["MESSAGE"] = source->uncertain
             ? std::string("Part of your outfit change was sent, but the server did not confirm it. It was not sent again, "
                           "so nothing can be doubled. Please look at your current outfit and inventory. "
-                          "Choose Yes once you have looked (Slipstream stops tracking this change), or Cancel to keep it on hold.")
+                          "Choose Yes once you have looked (Jorvik stops tracking this change), or Cancel to keep it on hold.")
             : std::string("Part of your outfit change has not been done yet: ") + lladmission_refusal_reason(status.code())
                 + " Nothing was sent for it, so nothing was changed. Try it again now? (Cancel skips the rest of this change.)";
         payload["appearance_source"] = source->token;

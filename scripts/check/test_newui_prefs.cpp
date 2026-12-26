@@ -155,7 +155,7 @@ int main()
     // tabs split; settings where the table puts them.
     {
         const std::vector<std::string> sections = {"Graphics", "Sound and voice", "Chat and people", "Camera and movement", "Controls", "Combat", "VR",
-            "Privacy and safety", "Building and uploads", "Interface", "Network and updates", "Performance", "Debug settings", "Report a problem", "About Slipstream"};
+            "Privacy and safety", "Building and uploads", "Interface", "Network and updates", "Performance", "Debug settings", "Report a problem", "About Jorvik"};
         assert(std::vector<std::string>(std::begin(kAreas), std::end(kAreas)) == sections);
         const auto tabsOf = [&](const char* area) { std::vector<std::string> out; for (const auto& p : kPlacements) if (area == std::string_view(p.area) && !isChrome(p) && std::find(out.begin(), out.end(), p.tab) == out.end()) out.push_back(p.tab); return out; };
         assert((tabsOf("Camera and movement") == std::vector<std::string>{"Camera", "Mouse and clicks", "Movement", "Camera position"}));   // board 10f
@@ -172,7 +172,7 @@ int main()
         assert(where("RestrainedLove") == "Privacy and safety/Privacy/RLVa" && where("UIScaleFactor").find("Interface/") == 0);
         assert(where("UISmoothScroll").find("Camera") == std::string::npos && where("SlipstreamTPSCamera").find("Camera and movement/Camera/") == 0);
         assert(where("LetterKeysFocusChatBar") == "Controls/Keyboard/Keyboard" && where("@controls_list").find("Controls/Key bindings/") == 0);
-        assert(where("@usage_statistics_enabled") == "Report a problem/Usage statistics/Usage statistics");
+        assert(where("@usage_statistics_enabled").empty()); // Jorvik collects no usage statistics
         size_t longest = 0;
         for (const auto* area : kAreas) for (const auto& tab : tabsOf(area))
         {

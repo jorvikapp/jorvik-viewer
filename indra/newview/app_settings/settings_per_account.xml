@@ -97,7 +97,7 @@
     <key>SLBridgeHelperItem</key>
     <map>
       <key>Comment</key>
-      <string>Inventory item id of the #Slipstream Helper this viewer made (or verified) for this account; only that object is used as the helper</string>
+      <string>Inventory item id of the #Jorvik Helper this viewer made (or verified) for this account; only that object is used as the helper</string>
       <key>Persist</key>
       <integer>1</integer>
       <key>HideFromEditor</key>
@@ -286,7 +286,7 @@
     <key>SlipstreamLegacyChatMerged</key>
         <map>
         <key>Comment</key>
-            <string>Set once this account's transcripts from Alchemy's data directories have been merged into Slipstream's chat log folder (done automatically at login).</string>
+            <string>Set once this account's transcripts from Alchemy's data directories have been merged into Jorvik's chat log folder (done automatically at login).</string>
         <key>Persist</key>
             <integer>1</integer>
         <key>Type</key>

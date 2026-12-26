@@ -450,7 +450,7 @@ static DWORD WINAPI crash_report_thread(LPVOID param)
 
 // Unhandled-exception filter (NOT a vectored handler: those see every first-chance
 // exception, including C++ exceptions that are caught normally). Logs the crash,
-// writes logs/Slipstream.dmp, then lets the default handling terminate the process.
+// writes logs/Jorvik.dmp, then lets the default handling terminate the process.
 LONG WINAPI unhandledFilter(PEXCEPTION_POINTERS exception_infop)
 {
     const DWORD thread_id = GetCurrentThreadId();
@@ -640,10 +640,10 @@ void LLWinDebug::generateMinidump(struct _EXCEPTION_POINTERS *exception_infop, u
         ExInfo.ThreadId = thread_id ? (DWORD)thread_id : ::GetCurrentThreadId();   // the faulting thread
         ExInfo.ExceptionPointers = exception_infop;
         ExInfo.ClientPointers = NULL;
-        writeDumpToFile(type, &ExInfo, "Slipstream.dmp");
+        writeDumpToFile(type, &ExInfo, "Jorvik.dmp");
     }
     else
     {
-        writeDumpToFile(type, nullptr, "Slipstream.dmp");   // terminate: no exception record
+        writeDumpToFile(type, nullptr, "Jorvik.dmp");   // terminate: no exception record
     }
 }

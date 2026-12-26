@@ -1034,6 +1034,18 @@ void SLFxPresets::init()
     }
     mInitialized = true;
 
+    // The shipped presets were called "Slipstream <name>" before the rename to Jorvik.
+    const std::string old_prefix = "Slipstream ";
+    const std::string active = getActive();
+    if (active.compare(0, old_prefix.size(), old_prefix) == 0 && !exists(active))
+    {
+        const std::string renamed = "Jorvik " + active.substr(old_prefix.size());
+        if (exists(renamed))
+        {
+            setActiveQuietly(renamed);
+        }
+    }
+
     if (LLControlVariable* controlp = gSavedSettings.getControl(SETTING_ACTIVE))
     {
         mActiveConnection = controlp->getSignal()->connect(

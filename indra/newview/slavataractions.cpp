@@ -1305,8 +1305,13 @@ bool SLAvatarActions::handleGodKick(const LLSD& notification, const LLSD& respon
 
 static void on_avatar_name_show_profile(const LLUUID& agent_id, const LLAvatarName& av_name)
 {
+    const std::string url = getProfileURL(av_name.getAccountName());
+    if (url.empty())
+    {
+        return; // this grid has no web profiles
+    }
     LLFloaterWebContent::Params p;
-    p.url(getProfileURL(av_name.getAccountName())).id(agent_id.asString());
+    p.url(url).id(agent_id.asString());
     LLFloaterReg::showInstance("webprofile", p);
 }
 

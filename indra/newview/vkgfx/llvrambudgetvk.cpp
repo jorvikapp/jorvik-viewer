@@ -173,7 +173,7 @@ std::string LLVramStatus::readoutText() const
     if (capped) tag += tag.empty() ? "capped" : ", capped";
     std::string o = "In use " + vbText(usage) + " of a " + vbText(budget) + " budget" + (tag.empty() ? "" : " (" + tag + ")")
                   + ", reserve " + vbText(reserve);
-    if (peers) o += ", shared with " + std::to_string(peers) + " other Slipstream" + (peers > 1 ? "s" : "");
+    if (peers) o += ", shared with " + std::to_string(peers) + " other Jorvik" + (peers > 1 ? "s" : "");
     // Each group includes the driver page padding its allocations cause (#407: small
     // textures pad ~1 GB in a busy region, which used to land in "other").
     auto grp = [this](std::initializer_list<VkMemCat> cats)

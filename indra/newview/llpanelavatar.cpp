@@ -28,6 +28,9 @@
 #include "llpanelavatar.h"
 
 #include "llagent.h"
+#include "llappviewer.h"
+#include "llavatarpropertiesprocessor.h"
+#include "jvprofilenotes.h"
 #include "llloadingindicator.h"
 #include "lltooldraganddrop.h"
 
@@ -166,6 +169,22 @@ bool LLPanelProfileTab::saveAgentProfileField(const LLUUID& avatar_id, std::stri
     std::string cap_url = gAgent.getRegionCapability("AgentProfile");
     if (cap_url.empty())
     {
+        // OpenSim: notes and own fields go over UDP.
+        if (name == "notes" || avatar_id == gAgentID)
+        {
+            const bool sent = name == "notes" ? jv_save_notes(avatar_id, value.asString())
+                : LLAvatarPropertiesProcessor::getInstance()->sendOwnPropertiesUpdate(LLSD().with(name, value));
+            if (!sent)
+            {
+                return false;
+            }
+            if (callback)
+            {
+                // Later, as with the capability: callers count the save as in flight after this returns.
+                LLAppViewer::instance()->postToMainCoro([callback]() { callback(true); });
+            }
+            return true;
+        }
         LL_WARNS("AvatarProperties") << "Failed to update profile data, no cap found" << LL_ENDL;
         return false;
     }

@@ -138,9 +138,9 @@ bool LLFloaterAbout::postBuild()
     getChild<LLUICtrl>("update_btn")->setCommitCallback(
         boost::bind(&LLFloaterAbout::onClickUpdateCheck, this));
 
-    // The website redirects /discord/ to the current invite, so the invite can change without a release.
-    getChild<LLUICtrl>("discord_icon")->setMouseDownCallback(
-        [](LLUICtrl*, S32, S32, MASK) { LLWeb::loadURLExternal("https://slipstreamviewer.org/discord/"); });
+    // The website rather than the chat itself: it can say how to join without a viewer release.
+    getChild<LLUICtrl>("jorvik_icon")->setMouseDownCallback(
+        [](LLUICtrl*, S32, S32, MASK) { LLWeb::loadURLExternal("https://www.jorvik.app/"); });
 
     auto viewer_logo = getChild<LLIconCtrl>("viewer_logo");
 

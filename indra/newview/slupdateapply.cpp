@@ -443,7 +443,7 @@ namespace SLUpdateApply
         if (!read_file(state + "/pending-update", pointer, 4096)) return NOTHING;
         std::string message;
         const int code = applyStaged(trimmed(pointer), argv[2], state, message);
-        std::fprintf(stderr, "Slipstream update: %s\n", message.c_str());
+        std::fprintf(stderr, "Jorvik update: %s\n", message.c_str());
         return code;
     }
 #else

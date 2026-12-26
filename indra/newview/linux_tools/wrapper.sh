@@ -293,7 +293,7 @@ fi
 ## lack it. It is deliberately not in lib/ (on LD_LIBRARY_PATH above), so a
 ## system libdecor wins when it has plugins: it may have the GTK plugin and
 ## match the desktop theme. The viewer makes the final choice, preloads the
-## copy it picked and logs it ("Display backend:" lines in Slipstream.log);
+## copy it picked and logs it ("Display backend:" lines in Jorvik.log);
 ## here we only point libdecor at our plugin when the system has no libdecor
 ## plugin directory, unless LIBDECOR_PLUGIN_DIR is already set.
 if [ -z "${LIBDECOR_PLUGIN_DIR}" ] && [ -d "${RUN_PATH}/lib/libdecor/plugins-1" ]; then

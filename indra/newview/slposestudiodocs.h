@@ -199,13 +199,13 @@ $POSESTYLE
         <div id="export_btn" class="pb" act="export" title="Open your poses folder; pose files are plain XML you can copy and share">Export</div>
         <div id="pose_other_btn" class="pb" act="pose_other" title="Ask someone nearby to let you pose them. They get a dialog in any viewer; once they accept, pick them under Posing.">Pose other...</div>
         <div id="release_btn" class="pb" act="release" title="Stop posing everyone and let your animations take over again">Release</div>
-        <div id="edit_ease_spin" class="num" label="Ease" title="Seconds a bone change eases in over instead of snapping (0 = at once): typed or stepped dial values, undo / redo. Dragging a dial or IK handle follows the mouse. Shared poses send it, so other Slipstream viewers see the same ease."></div>
+        <div id="edit_ease_spin" class="num" label="Ease" title="Seconds a bone change eases in over instead of snapping (0 = at once): typed or stepped dial values, undo / redo. Dragging a dial or IK handle follows the mouse. Shared poses send it, so other Jorvik viewers see the same ease."></div>
       </div>
       <div class="psr">
-        <div id="share_check" class="ck" act="tg" title="Show your pose to other Slipstream users nearby who have 'Show poses' on. Uses a small helper object (#Slipstream Helper) while sharing."><div class="toggle"><div class="knob"></div></div><span>Share my pose with Slipstream users nearby</span></div>
+        <div id="share_check" class="ck" act="tg" title="Show your pose to other Jorvik users nearby who have 'Show poses' on. Uses a small helper object (#Jorvik Helper) while sharing."><div class="toggle"><div class="knob"></div></div><span>Share my pose with Jorvik users nearby</span></div>
       </div>
       <div class="psr">
-        <div id="show_others_check" class="ck" act="tg" title="See the poses other Slipstream users share with you (uses a small helper object while on)"><div class="toggle"><div class="knob"></div></div><span>Show poses other Slipstream users share</span></div>
+        <div id="show_others_check" class="ck" act="tg" title="See the poses other Jorvik users share with you (uses a small helper object while on)"><div class="toggle"><div class="knob"></div></div><span>Show poses other Jorvik users share</span></div>
       </div>
       <div class="psr">
         <select id="synced_combo" class="field" title="People whose shared poses you see, people you ignore, and people whose pose requests you blocked"></select>
@@ -271,8 +271,8 @@ $POSESTYLE
     </select>
   </div>
   <div class="psr">
-    <div id="lookat_send_check" class="ck" act="tg" title="Other Slipstream users with 'Show look-at' on see your mesh body turn its own neck and head (pony, Bento neck, human) toward what you look at, even over animations. Sends a direction only, never what you look at. Cannot be switched on while 'Don't send my Look At target to others' (Preferences, Privacy) is on; nothing is sent while your AO holds your head either. Uses the small helper object while on."><div class="toggle"><div class="knob"></div></div><span>Send where I look</span></div>
-    <div id="lookat_show_check" class="ck" act="tg" title="Turn other Slipstream users' heads by the look-at they send (needs 'Show poses' on). A bone that a Pose Studio pose holds keeps the pose."><div class="toggle"><div class="knob"></div></div><span>Show look-at</span></div>
+    <div id="lookat_send_check" class="ck" act="tg" title="Other Jorvik users with 'Show look-at' on see your mesh body turn its own neck and head (pony, Bento neck, human) toward what you look at, even over animations. Sends a direction only, never what you look at. Cannot be switched on while 'Don't send my Look At target to others' (Preferences, Privacy) is on; nothing is sent while your AO holds your head either. Uses the small helper object while on."><div class="toggle"><div class="knob"></div></div><span>Send where I look</span></div>
+    <div id="lookat_show_check" class="ck" act="tg" title="Turn other Jorvik users' heads by the look-at they send (needs 'Show poses' on). A bone that a Pose Studio pose holds keeps the pose."><div class="toggle"><div class="knob"></div></div><span>Show look-at</span></div>
     <div id="lookat_self_check" class="ck" act="tg" title="While sending, turn your own avatar's head the same way here, so you see what others see"><div class="toggle"><div class="knob"></div></div><span>Show mine on me</span></div>
     <div id="lookat_move_eyes_check" class="ck" act="tg" title="The live look-at moves the eyes: they lead and the head follows (Eyes); an Open Pony's pupils slide to look. Off: the head leads as before and the look-at never touches the eye bones (SL's own eye motion is unchanged). Pose Studio's eye IK handle is separate. Applies to everyone you see."><div class="toggle"><div class="knob"></div></div><span>Move eyes</span></div>
   </div>

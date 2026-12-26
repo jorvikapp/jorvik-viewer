@@ -305,7 +305,7 @@ void LLAgentWearables::pauseInventorySource(const std::shared_ptr<InventorySourc
         args["MESSAGE"] = source->uncertain
             ? std::string("Saving or wearing a piece of clothing was sent, but the server did not confirm it. It was not sent again, "
                           "so nothing can be doubled. Please look at your inventory and current outfit. "
-                          "Choose Yes once you have looked (Slipstream stops tracking it), or Cancel to keep it on hold.")
+                          "Choose Yes once you have looked (Jorvik stops tracking it), or Cancel to keep it on hold.")
             : std::string("Saving or wearing a piece of clothing has not finished: ") + lladmission_refusal_reason(status.code())
                 + " Nothing was sent for the remaining step, so nothing was changed. Try it again now? (Cancel skips the rest.)";
         payload["wearable_source"] = source->id;

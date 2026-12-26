@@ -135,7 +135,7 @@ inline std::string pauseAlertShell()
     return "<div id=\"pauseAlert\" class=\"hold-banner\" role=\"status\" style=\"display:none;\"><div class=\"hold-title\">"
            "Paused (not focused)</div><div class=\"caption hold-caption\">Rendering is paused while another window has "
            "focus, so the image and these graphs hold still and the GPU is left to other programs. Click back into "
-           "Slipstream to resume.</div></div>";
+           "Jorvik to resume.</div></div>";
 }
 // #prefsRows' overflow for a dedicated area: Advanced / Debug scrolls its own virtual list, so the
 // page does not ("hidden"); About and Performance scroll the page ("auto"). Set on EVERY dedicated

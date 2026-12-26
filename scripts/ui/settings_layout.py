@@ -149,7 +149,6 @@ ACTION_OWNERS={
  'panel_preferences_building.xml':{'clear_new_prim_item':'new_prim_item','clear_default_script_item':'default_script_item'},
  'panel_preferences_combat.xml':{'kill_feed_preview_btn':'kill_feed_enabled_pref','hit_marker_customize_symbols_btn':'hit_marker_enabled_pref','test_hit_sound_btn':'hit_sound_uuid','test_kill_sound_btn':'kill_sound_uuid','ping_block_btn':'ping_seconds_pref','ping_unblock_btn':'ping_seconds_pref'},
  'panel_preferences_alerts.xml':{'enable_this_popup':'disabled_popups','disable_this_popup':'enabled_popups'},
- 'panel_preferences_privacy.xml':{'usage_statistics_preview':'usage_statistics_enabled'},
  'panel_preferences_setup.xml':{'update_check_now':'update_check_enabled'},
  'panel_preferences_controls.xml':{'reset_group':'command_group','restore_defaults':'controls_list'},
  'panel_preferences_skins.xml':{'apply_skin':'skin_list','remove_skin':'skin_list','add_font_btn':'font_set_combo'},
@@ -296,10 +295,10 @@ HOLD_TEXT={
  'retrying':'retrying',
  'perf_heading':'Running reduced to save memory','perf_since':'for {duration}','perf_restoring':'restoring',
  'perf_note':'Soft limits: saved settings are not changed, and each one is lifted automatically once memory stays free.',
- 'squeeze':'Other applications are using about {others} of the card\'s {heap}, so the driver lets Slipstream use {budget}',
- 'budget_line':'The driver lets Slipstream use {budget} of the card\'s {heap}',
- 'budget_peers':'Slipstream may use {budget} of the card\'s {heap}, shared with {peers} other Slipstream viewer(s)',
- 'budget_user':'Your Maximum video memory setting limits Slipstream to {budget} of the card\'s {heap}',
+ 'squeeze':'Other applications are using about {others} of the card\'s {heap}, so the driver lets Jorvik use {budget}',
+ 'budget_line':'The driver lets Jorvik use {budget} of the card\'s {heap}',
+ 'budget_peers':'Jorvik may use {budget} of the card\'s {heap}, shared with {peers} other Jorvik viewer(s)',
+ 'budget_user':'Your Maximum video memory setting limits Jorvik to {budget} of the card\'s {heap}',
 }
 
 def graphics_tidy(rows):
@@ -332,8 +331,8 @@ def graphics_tidy(rows):
 # without its trailing colon. Names stay capitalised (KEEP_WORDS, KEEP_PHRASES); a label the classic
 # files do not give (one made from a setting's name) gets plain words here (LABELS, by setting or
 # '@' + control name). Text notes are sentences and are left as written, as is Debug.
-KEEP_PHRASES=('Nearby Chat','Look At','Second Life','Bubble Chat','Slipstream Helper')
-KEEP_WORDS={'Slipstream','Discord','Linden','Lindens','JavaScript','Javascript','Windows','Contacts','Conversations','People','Mouselook','RLVa','Blender','Esc','Ctrl','Shift','Alt','Enter','Doppler','Moderate','Adult','General'}
+KEEP_PHRASES=('Nearby Chat','Look At','Second Life','Bubble Chat','Jorvik Helper')
+KEEP_WORDS={'Jorvik','Slipstream','Discord','Linden','Lindens','JavaScript','Javascript','Windows','Contacts','Conversations','People','Mouselook','RLVa','Blender','Esc','Ctrl','Shift','Alt','Enter','Doppler','Moderate','Adult','General'}
 ACRONYMS={'im':'IM','ims':'IMs','ui':'UI','hud':'HUD','huds':'HUDs','uuid':'UUID','ooc':'OOC','fps':'FPS','vr':'VR','gif':'GIF'}
 LABELS={
  # American English (the classic files these come from say colour, centre, neighbouring)

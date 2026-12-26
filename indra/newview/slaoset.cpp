@@ -314,7 +314,37 @@ namespace SLAO
 
     EState stateFromNotecardToken(const std::string& token)
     {
-        return lookup_alias(token);
+        const EState exact = lookup_alias(token);
+        if (exact != STATE_NONE)
+        {
+            return exact;
+        }
+        // Jorvik: some HUDs (Vista) split the stands and sits into named styles,
+        // "[ Standing Calm ]", "[ Standing mode 1 ]". Drop words from the end until
+        // the rest is a known section. Other states only take a "mode" suffix, so
+        // a section like "Flying Backwards" is not mistaken for plain flying.
+        std::istringstream stream(token);
+        std::vector<std::string> words;
+        for (std::string word; stream >> word; )
+        {
+            words.push_back(word);
+        }
+        while (words.size() > 1)
+        {
+            const bool mode = squash(words.back()) == "mode";
+            words.pop_back();
+            std::string head;
+            for (const std::string& word : words)
+            {
+                head += word;
+            }
+            const EState state = lookup_alias(head);
+            if (state != STATE_NONE)
+            {
+                return (mode || state == STAND || state == SIT || state == SIT_GROUND) ? state : STATE_NONE;
+            }
+        }
+        return STATE_NONE;
     }
 
     EState guessStateFromAnimName(const std::string& name)
@@ -719,7 +749,11 @@ bool SLAONotecard::selfTest(std::string& report)
         "[ Sea Run ] \n"
         "[ Running Left ] op_runP_turnL\n"
         "[ Running Right ] op_runP_turnR\n"
-        "[ Deformer ] tpose bonetrans\n";
+        "[ Deformer ] tpose bonetrans\n"
+        // Named styles, as in Vista HUDs
+        "[ Standing Calm ]op_idle0001|op_calm\n"
+        "[ Standing mode 1 ]op_calm|op_mode1\n"
+        "[ Walking mode 2 ]op_walkmode\n";
 
     struct Expect
     {
@@ -742,13 +776,13 @@ bool SLAONotecard::selfTest(std::string& report)
         { RUN, "op_runP_fwd" },
         { SIT, "op_sitobj_ovrme_tail_ULR|op_sitobj_default_tail_R|op_sitobj_siton_tail_LR" },
         { SIT_GROUND, "op_sitg_flop_tail_DC|op_sitg_sidesit_tail_L|op_sitg_relaxed_tail_DL|op_sitg_default_tail_LR|op_sitg_lay_back_tail_DC|op_sitg_ovrme_tail_ULR" },
-        { STAND, "op_idle0001flinch|op_idle0001|op_idle0002|op_idle0003|op_idle0004|op_idle0005" },
+        { STAND, "op_idle0001flinch|op_idle0001|op_idle0002|op_idle0003|op_idle0004|op_idle0005|op_calm|op_mode1" },
         { STAND_UP, "op_standup" },
         { STRIDE, "op_striding" },
         { TAKE_OFF, "op_prejump" },
         { TURN_LEFT, "op_turnleft" },
         { TURN_RIGHT, "op_turnright" },
-        { WALK, "op_walkjovial|op_walkrestrained|op_walkystompy" },
+        { WALK, "op_walkjovial|op_walkrestrained|op_walkystompy|op_walkmode" },
         { AWAY, "op_sleepyaway" },
         { BUSY, "op_sleepyaway" },
         { TYPING, "op_typingsmile" },

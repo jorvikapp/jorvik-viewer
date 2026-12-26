@@ -152,6 +152,8 @@ private:
     void notifyChanged();
 
     LLUUID findRootFolder() const;
+    void renameLegacyRoot();
+    bool mLegacyRootChecked = false;
     LLUUID findOtherViewerRoot() const;
     void ensureRootFolder(std::function<void(const LLUUID&)> cb);
     void fetchRoots();

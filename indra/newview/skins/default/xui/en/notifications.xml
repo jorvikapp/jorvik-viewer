@@ -189,6 +189,14 @@ No tutorial is currently available.
 
   <notification
    icon="alertmodal.tga"
+   name="RegExFail"
+   type="alertmodal">
+That is not a valid regular expression:
+[EWHAT]
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
    name="VRSafetyGovernorOff"
    type="alertmodal">
 You turned off the protection against low frame rates in VR.
@@ -9068,7 +9076,7 @@ Could not ask [NAME]: they are not here any more.
    name="SLBridgeTakenOff"
    persist="false"
    type="notify">
-The #Slipstream Helper was taken off, so pose sharing and pose requests are paused. Switch sharing (or showing others' poses) off and on in the Pose Studio to use it again.
+The #Jorvik Helper was taken off, so pose sharing and pose requests are paused. Switch sharing (or showing others' poses) off and on in the Pose Studio to use it again.
     <tag>fail</tag>
   </notification>
 
@@ -9077,7 +9085,7 @@ The #Slipstream Helper was taken off, so pose sharing and pose requests are paus
    name="SLBridgeLookalike"
    persist="false"
    type="notify">
-An object named "#Slipstream Helper" is not used as the viewer's helper ([REASON]). The viewer only uses the helper it made itself, in the #Slipstream folder at the top of your inventory, and it took this one off. If you did not put it there or wear it yourself, check where it came from.
+An object named "#Jorvik Helper" is not used as the viewer's helper ([REASON]). The viewer only uses the helper it made itself, in the #Jorvik folder at the top of your inventory, and it took this one off. If you did not put it there or wear it yourself, check where it came from.
     <tag>fail</tag>
   </notification>
 
@@ -9095,7 +9103,7 @@ Your attachment [OBJECT] announced that [NAME] may pose you. You did not agree t
    name="SLBridgeInUse"
    persist="false"
    type="notify">
-The #Slipstream Helper can't be taken off while Pose Studio uses it (sharing your pose, showing others' poses, or posing / being posed by someone). Turn those off in the Pose Studio and it comes off by itself.
+The #Jorvik Helper can't be taken off while Pose Studio uses it (sharing your pose, showing others' poses, or posing / being posed by someone). Turn those off in the Pose Studio and it comes off by itself.
     <tag>fail</tag>
   </notification>
 
@@ -15620,15 +15628,15 @@ Your bug report #[NUMBER] ("[SUMMARY]") has [WHAT].
    icon="notify.tga"
    name="SlipstreamHelpWelcome"
    type="notify">
-New to [APP_NAME]? Our help pages explain everything [APP_NAME] adds.
+New to [APP_NAME]? Our GitHub page explains what it is and where to report problems.
 
-You can find them again any time under Help &gt; Jorvik Help (wiki).
+You can find it again any time under Help &gt; Jorvik Viewer on GitHub.
     <tag>confirm</tag>
     <form name="form">
       <button
        index="0"
        name="OpenHelp"
-       text="Open help pages"/>
+       text="Open page"/>
       <button
        index="1"
        name="Dismiss"
@@ -15753,7 +15761,7 @@ You're up to date ([CURRENT]).
    icon="alertmodal.tga"
    name="UpdateCheckFailed"
    type="alertmodal">
-Couldn't check for updates. Please try again later, or see https://slipstreamviewer.org/ for the newest version.
+Couldn't check for updates. Please try again later, or see https://github.com/jorvikapp/jorvik-viewer/releases for the newest version.
     <tag>fail</tag>
     <usetemplate
      name="okbutton"

@@ -52,11 +52,12 @@ int main()
     size_t count = 0, at = 0;
     while ((at = full.find("class=\"gpu-row\"", at)) != std::string::npos) { ++count; ++at; }
     assert(count <= 64); // DOM bounded even when hundreds of IDs match
-    for (const char* legacy : {"preferences","settings","prefs_graphics_advanced","prefs_view_advanced","prefs_proxy","performance","stats","scene_load_stats","lagmeter","sl_about","settings_debug","report_bug","sl_telemetry"}) assert(ssprefs::settingsDestination(legacy));
+    for (const char* legacy : {"preferences","settings","prefs_graphics_advanced","prefs_view_advanced","prefs_proxy","performance","stats","scene_load_stats","lagmeter","sl_about","settings_debug","report_bug"}) assert(ssprefs::settingsDestination(legacy));
+    assert(!ssprefs::settingsDestination("sl_telemetry")); // Jorvik collects no usage statistics
     assert(!ssprefs::settingsDestination("about_land")); // unrelated world editor stays separate
     ssprefs::State list; list.available=list.enabled=true; list.choices.push_back({"example",true,true,192}); list.choiceFirst=192; list.choiceCount=500;
     ssprefs::Placement placement={"fixture","list","scroll_list","List","","action","Debug settings","Internal settings","settings_debug","","","","list",false,0};
     auto row=ssprefs::row(0,placement,list,false);
     assert(row.find("value=\"192\"") != std::string::npos && row.find("listPage(0, 1)") != std::string::npos);
-    std::cout << "Metrics CPU: bounded histories/demand, gaps/zero/partial, extrema, frozen display, 524 GPU IDs, paged original tokens and 13 routes PASS\n";
+    std::cout << "Metrics CPU: bounded histories/demand, gaps/zero/partial, extrema, frozen display, 524 GPU IDs, paged original tokens and 12 routes PASS\n";
 }

@@ -229,11 +229,11 @@ validate = {'FSFontSettingsFile': 'fontset'}
 # Why common Firestorm / Black Dragon settings have no counterpart here; shown as the
 # skip reason (prefix match).
 unmappable = {
-    'FSAO': 'Firestorm AO sets in #Firestorm/#AO are used by the Slipstream AO as they are; set its options in the AO editor',
-    'UseAO': 'Turn the Slipstream AO on in its control window or with /ao on',
-    'PauseAO': 'Pause the Slipstream AO in its control window or with /ao pause',
-    'LockAOFolders': 'The Slipstream AO does not lock its folders',
-    'UseLSLBridge': 'No LSL client bridge in Slipstream', 'FSRadarEnhanceByBridge': 'No LSL client bridge',
+    'FSAO': 'Firestorm AO sets in #Firestorm/#AO are used by the Jorvik AO as they are; set its options in the AO editor',
+    'UseAO': 'Turn the Jorvik AO on in its control window or with /ao on',
+    'PauseAO': 'Pause the Jorvik AO in its control window or with /ao pause',
+    'LockAOFolders': 'The Jorvik AO does not lock its folders',
+    'UseLSLBridge': 'No LSL client bridge in Jorvik', 'FSRadarEnhanceByBridge': 'No LSL client bridge',
     'UseMoveLock': 'No LSL client bridge (movelock)',
     'FSEnableGrowl': 'No Growl / desktop notifications', 'FSGrowl': 'No Growl / desktop notifications',
     'Omnifilter': 'No omnifilter', 'FSBeam': 'No custom selection beams',
@@ -242,7 +242,7 @@ unmappable = {
     'ShowDiscord': 'No Discord integration', 'EnableDiscord': 'No Discord integration',
     'FSPrimfeed': 'No Primfeed integration (tokens are never imported)',
     'ExodusFlickr': 'No Flickr integration (tokens are never imported)',
-    'FSAreaSearch_': 'Area search keeps no saved filters here',
+    'FSAreaSearch_': 'Set these in Area Search under Filter, then press Save as Default',
     'QuickPrefs': 'Quick preferences here is the hover-height floater; FS quick_preferences.xml has no equivalent',
     'Exodus': 'Black Dragon / Exodus post-processing is GL-only; the Vulkan renderer has its own (Lightbox)',
     'Render': 'Renderer-specific (GL) setting; the Vulkan renderer does not use it',

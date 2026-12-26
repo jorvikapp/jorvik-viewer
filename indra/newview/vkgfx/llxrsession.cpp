@@ -810,7 +810,7 @@ void LLXrSession::probe()
     for (uint32_t i = 0; i < enableCount; ++i) LL_INFOS("VR") << "enabling XR extension " << enable[i] << LL_ENDL;
 
     XrInstanceCreateInfo ici{XR_TYPE_INSTANCE_CREATE_INFO};
-    std::snprintf(ici.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "Slipstream");
+    std::snprintf(ici.applicationInfo.applicationName, XR_MAX_APPLICATION_NAME_SIZE, "Jorvik");
     ici.applicationInfo.applicationVersion = 1;
     std::snprintf(ici.applicationInfo.engineName, XR_MAX_ENGINE_NAME_SIZE, "slipstream-vk");
     ici.applicationInfo.engineVersion = 1;
@@ -1613,7 +1613,7 @@ void LLXrSession::pollEvents()
         setRunning(false);
         if (m.vkDev) vkDeviceWaitIdle(m.vkDev);   // (between frames: nothing of ours in flight after this)
         destroySessionObjects();
-        mNotice = "The VR session ended (" + why + "). Slipstream continues on the desktop; restart it in VR to go back.";
+        mNotice = "The VR session ended (" + why + "). Jorvik continues on the desktop; restart it in VR to go back.";
     }
     if (m.visMaskDirty && m.session != XR_NULL_HANDLE) fetchVisibilityMask();
 }
@@ -2073,7 +2073,7 @@ void LLXrSession::createActions()
     }
     XrActionSetCreateInfo asci{XR_TYPE_ACTION_SET_CREATE_INFO};
     std::snprintf(asci.actionSetName, XR_MAX_ACTION_SET_NAME_SIZE, "slipstream");
-    std::snprintf(asci.localizedActionSetName, XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "Slipstream");
+    std::snprintf(asci.localizedActionSetName, XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "Jorvik");
     asci.priority = 0;
     XrResult r = f.createActionSet(m.inst, &asci, &m.actionSet);
     if (XR_FAILED(r))
@@ -2255,7 +2255,7 @@ void LLXrSession::createTrackerActions()
     };
     XrActionSetCreateInfo asci{XR_TYPE_ACTION_SET_CREATE_INFO};
     std::snprintf(asci.actionSetName, XR_MAX_ACTION_SET_NAME_SIZE, "slipstream_trackers");
-    std::snprintf(asci.localizedActionSetName, XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "Slipstream body trackers");
+    std::snprintf(asci.localizedActionSetName, XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE, "Jorvik body trackers");
     asci.priority = 0;
     XrResult r = f.createActionSet(m.inst, &asci, &m.trackerSet);
     if (XR_FAILED(r))

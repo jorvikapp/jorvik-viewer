@@ -289,6 +289,12 @@ public:
 
     void sendInterestsInfoUpdate(const LLLegacyInterestsData* interests_data);
 
+    // Saves own profile fields over UDP, for grids without the AgentProfile capability (OpenSim).
+    // The message carries the whole profile, so `changes` (AgentProfile field names) is laid over
+    // what the grid last sent. False, with nothing sent, when that has not arrived yet or when
+    // `changes` has a field the message cannot carry.
+    bool sendOwnPropertiesUpdate(const LLSD& changes);
+
     void sendFriendRights(const LLUUID& avatar_id, S32 rights);
 
     void sendPickDelete(const LLUUID& pick_id);
@@ -365,6 +371,14 @@ protected:
 
     // Is returned by isHideAgeSupportedByServer()
     bool mIsHideAgeSupportedByServer { false };
+
+    // The own profile as the grid last sent it, or as last saved: a reply that comes soon after
+    // a save may have been written before it.
+    LLAvatarLegacyData mOwnProperties;
+    bool mHaveOwnProperties = false;
+    bool mOwnPropertiesSendQueued = false;
+    void sendOwnPropertiesNow();
+    F64 mOwnPropertiesSavedAt = 0.0;
 };
 
 #endif  // LL_LLAVATARPROPERTIESPROCESSOR_H

@@ -868,6 +868,7 @@ with the same filename but different name
  <texture name="Parcel_BuildNo_Light" file_name="icons/Parcel_BuildNo_Light.png" preload="false" vector_file="phosphor/prohibit.svg" vector_color="#623739" vector_box="0.000,0.056,1.000,0.944" />
  <texture name="Parcel_FlyNo_Light" file_name="icons/Parcel_FlyNo_Light.png" preload="false" vector_file="phosphor/airplane.svg" vector_color="#81292C" vector_box="0.000,0.000,0.955,0.944" />
  <texture name="Parcel_ForSale_Light" file_name="icons/Parcel_ForSale_Light.png" preload="false" vector_file="phosphor/tag.svg" vector_color="#565656" vector_box="0.045,0.056,0.864,0.944" />
+ <texture name="Parcel_ForSale_Dark" file_name="icons/Parcel_ForSale_Dark.png" preload="false" vector_file="phosphor/tag.svg" vector_color="#BFBFBF" vector_box="0.045,0.056,0.864,0.944" />
  <texture name="Parcel_M_Light" file_name="icons/Parcel_M_Light.png" preload="false" vector_file="phosphor_authored/badge-m.svg" vector_color="#484848" vector_box="0.056,0.062,0.944,0.938" />
  <texture name="Parcel_PG_Light" file_name="icons/Parcel_PG_Light.png" preload="false" vector_file="phosphor_authored/badge-g.svg" vector_color="#3888C8" vector_box="0.056,0.062,0.944,0.938" />
  <texture name="Parcel_PushNo_Light" file_name="icons/Parcel_PushNo_Light.png" preload="false" vector_file="phosphor/arrows-left-right.svg" vector_color="#722A2D" vector_box="0.000,0.000,1.000,0.944" />
@@ -877,7 +878,9 @@ with the same filename but different name
  <texture name="Parcel_VoiceNo_Light" file_name="icons/Parcel_VoiceNo_Light.png" preload="false" vector_file="phosphor/microphone-slash.svg" vector_color="#7D292C" vector_box="0.000,0.056,1.000,0.944" />
 
   <texture name="Pathfinding_Dirty" file_name="icons/Pathfinding_Dirty.png" preload="false" vector_file="phosphor/path.svg" vector_color="#625A36" vector_box="0.045,0.056,0.909,0.944" />
+  <texture name="Pathfinding_Dirty_Dark" file_name="icons/Pathfinding_Dirty_Dark.png" preload="false" vector_file="phosphor/path.svg" vector_color="#D8C878" vector_box="0.045,0.056,0.909,0.944" />
   <texture name="Pathfinding_Disabled" file_name="icons/Pathfinding_Disabled.png" preload="false" vector_file="phosphor/path.svg" vector_color="#783A3C" vector_box="0.045,0.056,0.909,0.944" />
+  <texture name="Pathfinding_Disabled_Dark" file_name="icons/Pathfinding_Disabled_Dark.png" preload="false" vector_file="phosphor/path.svg" vector_color="#D0797C" vector_box="0.045,0.056,0.909,0.944" />
 
   <texture name="Pause_Off" file_name="icons/Pause_Off.png" preload="false" vector_file="phosphor/pause.svg" vector_color="IconColor@BF" vector_box="0.250,0.125,0.688,0.875" />
   <texture name="Pause_Over" file_name="icons/Pause_Over.png" preload="false" vector_file="phosphor/pause.svg" vector_color="IconColor" vector_box="0.250,0.125,0.688,0.875" />
@@ -1203,7 +1206,7 @@ with the same filename but different name
   <texture name="down_arrow.tga" file_name="down_arrow.png" vector_file="phosphor/caret-down.svg" vector_color="#C0C1C3" vector_box="0.250,0.312,0.812,0.688" />
   <texture name="arrow_down.tga" vector_file="phosphor/caret-down.svg" vector_color="#A1A1A4" vector_box="0.125,0.250,0.875,0.812" />
 
-  <texture name="NativeFloaterPopout" vector_file="phosphor/arrow-square-out.svg" vector_color="IconColor" vector_box="0.125,0.125,0.875,0.875" />
+  <texture name="NativeFloaterPopout" file_name="windows/Icon_Popout_Foreground.png" preload="true" vector_file="phosphor/arrow-square-out.svg" vector_color="IconColor" vector_box="0.125,0.125,0.875,0.875" />
   <texture name="tearoffbox.tga" vector_file="phosphor/copy-simple.svg" vector_color="IconColor" vector_box="0.188,0.188,0.875,0.875" />
   <texture name="tearoff_pressed.tga" vector_file="phosphor/copy-simple.svg" vector_color="IconColor" vector_box="0.125,0.125,0.938,0.938" />
 
@@ -1314,6 +1317,7 @@ with the same filename but different name
   <texture name="SlipstreamLoginSplashMarkLight" file_name="slipstream/login_splash_mark_light.png" preload="true" />
 
   <texture name="social_discord" file_name="slipstream/discord_32.png" preload="false" vector_file="phosphor/discord-logo.svg" vector_color="#5865F2" />
+  <texture name="social_jorvik" file_name="slipstream/jorvik_96.png" preload="false" />
   <texture name="social_mastodon" file_name="slipstream/mastodon_32.png" preload="false" vector_file="phosphor/mastodon-logo.svg" vector_color="#6364FF" />
     <texture name="social_bluesky" file_name="slipstream/bluesky.png" preload="false" />
     <texture name="social_github" file_name="slipstream/github.png" preload="false" vector_file="phosphor/github-logo.svg" vector_color="IconColor" />

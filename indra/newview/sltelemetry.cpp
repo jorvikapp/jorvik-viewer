@@ -91,6 +91,9 @@ namespace
 {
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
+// Jorvik collects no usage statistics: the server below is Slipstream's. Nothing is asked, gathered
+// or sent; only reports an older build may have queued are deleted.
+constexpr bool COLLECTS = false;
 constexpr char ENDPOINT[] = "https://slipstreamviewer.org/api/telemetry/v1";
 using namespace QueueDetail;
 Window sWindow;
@@ -381,7 +384,7 @@ void send(std::uint64_t epoch, const std::string& url, DiskResult report)
 {
     try
     {
-        if (!current(epoch) || sShutdown || report.body.empty()) { sSending = false; return; }
+        if (!COLLECTS || !current(epoch) || sShutdown || report.body.empty()) { sSending = false; return; }
         const auto envelope=boost::json::parse(report.body);
         const auto& reportChannel=envelope.at("viewer").at("channel").as_string();
         if(url==ENDPOINT && reportChannel!="release" && reportChannel!="beta" && reportChannel!="jetstream")
@@ -504,7 +507,7 @@ void persistenceError()
 {
     sAllowed.store(false);
     LLSD args;
-    args["MESSAGE"] = "Usage statistics remain paused. Slipstream could not save your privacy choice or finish deleting queued reports. Please check that your settings folder is writable and retry Stop sharing or Delete queued reports before closing the viewer.";
+    args["MESSAGE"] = "Usage statistics remain paused. Jorvik could not save your privacy choice or finish deleting queued reports. Please check that your settings folder is writable and retry Stop sharing or Delete queued reports before closing the viewer.";
     LLNotificationsUtil::add("GenericAlert", args);
 }
 bool savePrivacy(bool pending)
@@ -522,7 +525,7 @@ bool savePrivacy(bool pending)
 }
 void activate()
 {
-    if (sShutdown || excluded() || !consentEnabled(gSavedSettings.getS32("SLTelemetryConsent"))) return;
+    if (!COLLECTS || sShutdown || excluded() || !consentEnabled(gSavedSettings.getS32("SLTelemetryConsent"))) return;
     if (sPurge.load() || gSavedSettings.getBOOL("SLTelemetryPurgePending"))
     {
         sAllowed.store(false);
@@ -598,10 +601,10 @@ void changeConsent(S32 choice)
 }
 void noteRegionCrossing() {if(sAllowed.load() && sCollectionClock.acceptsEvent(sWindow,Clock::now()))increment(sWindow.regionCrossings);}
 void noteDisconnect() {if(sAllowed.load() && sCollectionClock.acceptsEvent(sWindow,Clock::now()))increment(sWindow.disconnects);}
-bool enabled() { return consentEnabled(gSavedSettings.getS32("SLTelemetryConsent")); }
+bool enabled() { return COLLECTS && consentEnabled(gSavedSettings.getS32("SLTelemetryConsent")); }
 void setConsent(bool share)
 {
-    changeConsent(share ? CONSENT_VERSION : -CONSENT_VERSION);
+    changeConsent(COLLECTS && share ? CONSENT_VERSION : -CONSENT_VERSION);
 }
 void startup(bool anotherPrompt)
 {
@@ -616,11 +619,16 @@ void startup(bool anotherPrompt)
     if (excluded()) return;
     // Restore revocation before any activation, queue processing or hardware probe.
     restorePurge(gSavedSettings.getBOOL("SLTelemetryPurgePending"));
+    if (!COLLECTS && gSavedSettings.getS32("SLTelemetryConsent")>0)
+    {
+        setConsent(false); // said yes in an older build: withdrawn, which also empties the queue
+        return;
+    }
     if (gSavedSettings.getS32("SLTelemetryConsent")<0 && !sPurge.load())
         beginPurge(&savePrivacy); // Also cleans queues revoked by older versions.
     if (sPurge.load()) schedulePurge();
     if (enabled()) { try { activate(); } catch (...) { warning(); } }
-    if (anotherPrompt || !needsPrompt(gSavedSettings.getS32("SLTelemetryConsent"))) return;
+    if (!COLLECTS || anotherPrompt || !needsPrompt(gSavedSettings.getS32("SLTelemetryConsent"))) return;
     LLNotificationsUtil::add(gSavedSettings.getS32("SLTelemetryConsent") == 0 ? "SLTelemetryPrompt" : "SLTelemetryPromptScope",
         LLSD(), LLSD(), [](const LLSD& notification, const LLSD& response)
         {

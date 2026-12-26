@@ -186,7 +186,7 @@ int main()
         assert(side.find("btn sd on\" aria-current=\"page\" data-event-click=\"area(2)\"><span class=\"sdi\" style=\"decorator: llimage(NewUI_Chat_Icon solid);\"></span>")!=std::string::npos);
         // every section has its line icon (decision 8, 2026-11-29), one of the set
         for(const char* area:kAreas){const char* icon=areaIcon(area);if(!icon||std::string_view(icon).rfind("NewUI_",0)!=0){std::cerr<<"no icon for "<<area<<"\n";return 1;}}
-        assert(std::string_view(areaIcon("Graphics"))=="NewUI_Graphics_Icon" && std::string_view(areaIcon("About Slipstream"))=="NewUI_Info_Icon");
+        assert(std::string_view(areaIcon("Graphics"))=="NewUI_Graphics_Icon" && std::string_view(areaIcon("About Jorvik"))=="NewUI_Info_Icon");
         assert(areaIcon("No such section")==nullptr);
         assert(singleTab(kPlacements,states.size(),"Combat") && !singleTab(kPlacements,states.size(),"Graphics"));
     }

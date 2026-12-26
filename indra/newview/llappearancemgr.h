@@ -127,6 +127,9 @@ public:
     // Debugging - get truncated LLSD summary of COF contents.
     LLSD dumpCOF() const;
     void cleanup();
+    // Jorvik: a failed login runs cleanup() through reset_login(), which refuses
+    // every later outfit change. The next successful login accepts them again.
+    void openForLogin() { mMutationsClosed = false; }
 
     // Finds the folder link to the currently worn outfit
     const LLViewerInventoryItem *getBaseOutfitLink();

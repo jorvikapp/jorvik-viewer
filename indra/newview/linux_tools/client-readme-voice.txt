@@ -22,4 +22,4 @@ Troubleshooting
 
 Report other problems at
 https://git.slipstreamviewer.org/sky_line/Slipstream/issues
-(include ~/.slipstreamviewer/logs/Slipstream.log).
+(include ~/.jorvikviewer/logs/Jorvik.log).

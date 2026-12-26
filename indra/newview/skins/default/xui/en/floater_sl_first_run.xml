@@ -12,7 +12,7 @@
  help_topic="sl_first_run"
  positioning="centered"
  single_instance="true"
- title="WELCOME TO SLIPSTREAM"
+ title="WELCOME TO JORVIK"
  width="440">
     <floater.string name="name_firestorm">Firestorm</floater.string>
     <floater.string name="name_alchemy">Alchemy</floater.string>
@@ -129,11 +129,11 @@ We found your settings on this computer.
     <button
      follows="left|top"
      height="22"
-     label="New to Jorvik? Open the help pages"
+     label="New to Jorvik? See what it does"
      layout="topleft"
      left="16"
      name="help_btn"
-     tool_tip="Opens slipstreamviewer.org/wiki in your web browser. You can find it again under Help."
+     tool_tip="Opens the Jorvik Viewer page on GitHub in your web browser. You can find it again under Help."
      top="404"
      width="260" />
     <button

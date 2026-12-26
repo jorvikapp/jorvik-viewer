@@ -14,7 +14,7 @@ that are returned from one component and may appear in many places
 		Jorvik
 	</string>
 	<string name="CAPITALIZED_APP_NAME">
-		SLIPSTREAM
+		JORVIK
 	</string>
 	<string name="SECOND_LIFE_GRID">
 		Second Lifeグリッド
@@ -40,7 +40,6 @@ that are returned from one component and may appear in many places
 		[CHANNEL]　[VIEWER_VERSION_0].[VIEWER_VERSION_1].[VIEWER_VERSION_2].[VIEWER_VERSION_3]（[ADDRESS_SIZE]bit）（[ARCHITECTURE]）
 [[VIEWER_RELEASE_NOTES_URL] [ReleaseNotes]]
 Source code: https://github.com/jorvikapp/jorvik-viewer
-Privacy: https://slipstreamviewer.org/privacy.html
 
 This software is not provided or supported by Linden Lab, the makers of Second Life.
 </string>
@@ -3213,7 +3212,7 @@ https://github.com/jorvikapp/jorvik-viewer/releases から最新バージョン�
 	<string name="MBMissingFile">
 		[APP_NAME]は、実行に必要なファイルの一部にアクセスできないか、ファイルが見つからなかったため閉じられます。
 
-https://github.com/jorvikapp/jorvik-viewer/releases からビューアを再インストールてください。再インストール後も問題が解決しない場合はSlipstream Viewerチームに連絡してください。
+https://github.com/jorvikapp/jorvik-viewer/releases からビューアを再インストールてください。再インストール後も問題が解決しない場合はJorvik Viewerチームに連絡してください。
 	</string>
 	<!-- Avatar Shape Information -->
 	<string name="5 O'Clock Shadow">

@@ -452,7 +452,7 @@ struct LLInstantReplayAudio::Impl
         if (!sink || !m.run.load()) return;
         m.untap(p->input);
         static const pa_sample_spec spec{PA_SAMPLE_FLOAT32LE, kRate, (uint8_t)kCh};
-        pa_stream* s = m.pa.pa_stream_new(m.ctx, "Slipstream instant replay", &spec, nullptr);
+        pa_stream* s = m.pa.pa_stream_new(m.ctx, "Jorvik instant replay", &spec, nullptr);
         if (!s) return;
         Tap& tap = m.taps[p->input];
         tap.stream = s;
@@ -548,7 +548,7 @@ struct LLInstantReplayAudio::Impl
         if (!pa.pa_context_new && !pa.load(err)) { fail(err); return; }
         loop = pa.pa_threaded_mainloop_new();
         if (!loop) { fail("couldn't start libpulse"); return; }
-        ctx = pa.pa_context_new(pa.pa_threaded_mainloop_get_api(loop), "Slipstream instant replay");
+        ctx = pa.pa_context_new(pa.pa_threaded_mainloop_get_api(loop), "Jorvik instant replay");
         if (!ctx) { fail("couldn't start libpulse"); return; }
         pa.pa_context_set_state_callback(ctx, &Impl::onState, this);
         if (pa.pa_context_connect(ctx, nullptr, PA_CONTEXT_NOAUTOSPAWN, nullptr) < 0)

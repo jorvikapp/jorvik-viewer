@@ -4016,6 +4016,71 @@ void LLInventoryModel::registerCallbacks(LLMessageSystem* msg)
                             processBulkUpdateInventory,
                             NULL);
     msg->setHandlerFunc("MoveInventoryItem", processMoveInventoryItem);
+    msg->setHandlerFuncFast(_PREHASH_InventoryDescendents, processInventoryDescendents);
+}
+
+// OpenSim pushes a folder's contents with this message when it changed them
+// itself: bought object contents, folders given by scripts. (Second Life sends
+// BulkUpdateInventory.) Large folders come in several packets.
+// static
+void LLInventoryModel::processInventoryDescendents(LLMessageSystem* msg, void**)
+{
+    LLUUID agent_id;
+    msg->getUUIDFast(_PREHASH_AgentData, _PREHASH_AgentID, agent_id);
+    if (agent_id != gAgent.getID())
+    {
+        LL_WARNS(LOG_INV) << "Got InventoryDescendents for the wrong agent." << LL_ENDL;
+        return;
+    }
+    LLUUID folder_id;
+    LLUUID owner_id;
+    S32 version = LLViewerInventoryCategory::VERSION_UNKNOWN;
+    S32 descendents = LLViewerInventoryCategory::DESCENDENT_COUNT_UNKNOWN;
+    msg->getUUIDFast(_PREHASH_AgentData, _PREHASH_FolderID, folder_id);
+    msg->getUUIDFast(_PREHASH_AgentData, _PREHASH_OwnerID, owner_id);
+    msg->getS32Fast(_PREHASH_AgentData, _PREHASH_Version, version);
+    msg->getS32Fast(_PREHASH_AgentData, _PREHASH_Descendents, descendents);
+
+    if (!gInventory.getCategory(folder_id))
+    {
+        // Its parent's packet is late. That one adds the folder with an unknown
+        // version, so the contents are fetched when it is opened.
+        LL_INFOS(LOG_INV) << "InventoryDescendents for unknown folder " << folder_id << LL_ENDL;
+        return;
+    }
+
+    // An empty list is sent as one block with a null id
+    const S32 folder_count = msg->getNumberOfBlocksFast(_PREHASH_FolderData);
+    for (S32 i = 0; i < folder_count; ++i)
+    {
+        LLPointer<LLViewerInventoryCategory> folder = new LLViewerInventoryCategory(owner_id);
+        folder->unpackMessage(msg, _PREHASH_FolderData, i);
+        // The message has no version for these: do not forget what a complete folder holds
+        if (folder->getUUID().notNull() && !gInventory.isCategoryComplete(folder->getUUID()))
+        {
+            gInventory.updateCategory(folder);
+        }
+    }
+
+    const S32 item_count = msg->getNumberOfBlocksFast(_PREHASH_ItemData);
+    for (S32 i = 0; i < item_count; ++i)
+    {
+        LLPointer<LLViewerInventoryItem> item = new LLViewerInventoryItem;
+        item->unpackMessage(msg, _PREHASH_ItemData, i);
+        if (item->getUUID().notNull() && item->getParentUUID().notNull())
+        {
+            gInventory.updateItem(item);
+        }
+    }
+
+    if (LLViewerInventoryCategory* cat = gInventory.getCategory(folder_id))
+    {
+        cat->setVersion(version);
+        cat->setDescendentCount(descendents);
+    }
+    LL_INFOS(LOG_INV) << "InventoryDescendents: folder " << folder_id << " version " << version
+                      << ", " << descendents << " descendents" << LL_ENDL;
+    gInventory.notifyObservers();
 }
 
 

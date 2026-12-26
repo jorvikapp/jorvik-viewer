@@ -304,7 +304,10 @@ public:
         std::string agent_name = params[0];
         LL_INFOS() << "Profile, agent_name " << agent_name << LL_ENDL;
         std::string url = getProfileURL(agent_name);
-        LLWeb::loadURLInternal(url);
+        if (!url.empty())
+        {
+            LLWeb::loadURLInternal(url);
+        }
 
         return true;
     }

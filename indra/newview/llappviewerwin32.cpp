@@ -616,7 +616,7 @@ bool LLAppViewerWin32::init()
     disableWinErrorReporting();
 
     // Merely requesting the LLSingleton instance initializes it: it is the only
-    // crash reporting (writes logs/Slipstream.dmp on a crash).
+    // crash reporting (writes logs/Jorvik.dmp on a crash).
     LLWinDebug::instance();
 
     bool success = LLAppViewer::init();
