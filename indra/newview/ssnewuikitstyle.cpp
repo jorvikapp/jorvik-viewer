@@ -1,6 +1,7 @@
 // #703 / #1242 The new interface's widget kit: tokens, the component stylesheet and the control
 // templates (see ssnewuikitstyle.h). Standard C++ only: the offscreen lab links this file too.
 #include "ssnewuikitstyle.h"
+#include "../llcommon/jvcurrency.h"
 #include "ssnewuikitvalues.h"
 
 #include <algorithm>
@@ -1302,9 +1303,9 @@ SSNewUIKit::Tokens SSNewUIKit::tokens(Theme theme, bool glass)
     if (theme == Theme::Light)
         t = { { "surface", "#f5f6f8eb" }, { "raised", "#fffffff0" }, { "bar", "#f5f6f8eb" }, { "border", "#d9dce1" },
               { "borderStrong", "#c3c7ce" }, { "text", "#1b1d22" }, { "muted", "#4c535d" },
-              // Slipstream's colours (decision 18): the accent is the skin's deep purple, a selection the accent at 12 %
-              { "accent", "#6e48a8" }, { "accentText", "#6e48a8" },
-              { "onAccent", "#ffffff" }, { "hover", "#0000000d" }, { "pressed", "#00000017" }, { "selected", "#6e48a81f" }, { "selectedSoft", "#6e48a812" },
+              // Jorvik's own: the accent is the classic windows' blue, darker for white; a selection the accent at 12 %
+              { "accent", "#006c98" }, { "accentText", "#006c98" },
+              { "onAccent", "#ffffff" }, { "hover", "#0000000d" }, { "pressed", "#00000017" }, { "selected", "#006c981f" }, { "selectedSoft", "#006c9812" },
               { "field", "#ffffff" }, { "chip", "#0000000d" }, { "scrim", "#00000026" },
               // a solid, 6-digit surface colour for gradient discs ("$disc00": the same with alpha 0)
               { "disc", "#ffffff" },
@@ -1322,7 +1323,7 @@ SSNewUIKit::Tokens SSNewUIKit::tokens(Theme theme, bool glass)
               // light surface over a black world; this is 4.7:1)
               { "object", "#8f5400" },
               // a panel's snap preview where it will dock (board 6's .snapprev; task 17a)
-              { "dockFill", "#6e48a82e" },
+              { "dockFill", "#006c982e" },
               // an emote in the chat log (decision 6.7: green italic, no classic setting); the initials on a picture's disc
               { "chatEmote", "#1e7a36" }, { "onDisc", "#ffffff" },
               // a message to you in the stream (decision 6.4): violet, the one hue no other meaning holds
@@ -1332,14 +1333,13 @@ SSNewUIKit::Tokens SSNewUIKit::tokens(Theme theme, bool glass)
               // 7.0:1 on it (5.8:1 on its tag), the text 13.6:1
               { "imLine", "#e8e5f5eb" }, { "imEdge", "#c9c0ec" }, { "imTag", "#5b3cc41f" }, { "imText", "#4f32b3" } };
     else
-        // Slipstream's colours (decision 18): the surfaces are the logo's ink (#10151e), the accent its purple
-        // (ink on it 5.5:1), a selection the accent at 18 %. Accent text (links) is the purple a step lighter:
-        // the logo's purple is 4.2:1 on the raised surface over a white world, this 4.9:1.
-        t = { { "surface", "#10151eeb" }, { "raised", "#19202df0" }, { "bar", "#10151eeb" }, { "border", "#2a3242" },
-              { "borderStrong", "#3b4558" }, { "text", "#e8eaed" }, { "muted", "#aab0b8" }, { "accent", "#a579d6" }, { "accentText", "#af89db" },
-              { "onAccent", "#10151e" }, { "hover", "#ffffff0f" }, { "pressed", "#ffffff1a" }, { "selected", "#a579d62e" }, { "selectedSoft", "#a579d61a" },
+        // Jorvik's own: the classic windows' neutral dark grey and their blue (skins/default/colors.xml,
+        // DkGray and EmphasisColor), so both kinds of window look alike. Accent text is a lighter step of the blue.
+        t = { { "surface", "#242424eb" }, { "raised", "#2e2e2ef0" }, { "bar", "#242424eb" }, { "border", "#404040" },
+              { "borderStrong", "#5a5a5a" }, { "text", "#e8eaed" }, { "muted", "#b8b8b8" }, { "accent", "#00a1e0" }, { "accentText", "#5cc4f0" },
+              { "onAccent", "#0d1216" }, { "hover", "#ffffff0f" }, { "pressed", "#ffffff1a" }, { "selected", "#00a1e02e" }, { "selectedSoft", "#00a1e01a" },
               { "field", "#00000040" }, { "chip", "#ffffff10" }, { "scrim", "#00000059" },
-              { "disc", "#19202d" }, { "solid", "#10151eff" }, { "base", "#10151e" }, { "solidRaised", "#19202dff" },
+              { "disc", "#2e2e2e" }, { "solid", "#242424ff" }, { "base", "#242424" }, { "solidRaised", "#2e2e2eff" },
               // a switch (decision 11, 2026-11-29): the off track a muted grey, the knob the text colour
               { "switchOff", "#5c6474" }, { "knob", "#e8eaed" },
               { "good", "#3ddc84" }, { "warn", "#ffc857" }, { "bad", "#ff8a80" }, { "ok", "#3ddc84" },
@@ -1347,12 +1347,12 @@ SSNewUIKit::Tokens SSNewUIKit::tokens(Theme theme, bool glass)
               { "friend", "#99baea" },
               { "best", "#6aafff" },
               { "object", "#f2b25c" },
-              { "dockFill", "#a579d64d" },
+              { "dockFill", "#00a1e04d" },
               { "chatEmote", "#7dd98f" }, { "onDisc", "#ffffff" },
               // 16 % violet in the bar; the name 8.0:1 on it (5.9:1 on its tag), the text 12.2:1
               { "imLine", "#28263feb" }, { "imEdge", "#4a4170" }, { "imTag", "#b9a6ff26" }, { "imText", "#c4b5ff" } };
     // Selected text in a field (the place field opens with the name selected; task 22, board 1c's .selt).
-    t.push_back({ "textSelection", theme == Theme::Light ? "#6e48a84d" : "#a579d680" });
+    t.push_back({ "textSelection", theme == Theme::Light ? "#006c984d" : "#00a1e080" });
     // The blur behind a glass surface (.glass documents only); none where the target does not run it.
     t.push_back({ "blur", glass ? "blur(" + std::to_string(sskit::kBlurDp) + "dp)" : std::string("none") });
     t.push_back({ "textEffect", "none" });
@@ -1527,7 +1527,7 @@ std::string SSNewUIKit::expandTemplates(const std::string& source)
 
 std::string SSNewUIKit::themed(const char* rml, const Tokens& tokens)
 {
-    std::string s = expandTemplates(rml);
+    std::string s = JVCurrency::text(expandTemplates(rml));
     const size_t head = s.find("<head>");
     if (head != std::string::npos)
         s.insert(head + 6, "<style>" + stylesheet(tokens) + "</style>");

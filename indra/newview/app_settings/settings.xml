@@ -7154,6 +7154,17 @@ newui:upload</string></map>
       <key>Value</key>
       <integer>0</integer>
     </map>
+    <key>LockToolbars</key>
+    <map>
+      <key>Comment</key>
+      <string>Keep the toolbar buttons where they are: no dragging, dropping or removing them</string>
+      <key>Persist</key>
+      <integer>1</integer>
+      <key>Type</key>
+      <string>Boolean</string>
+      <key>Value</key>
+      <integer>0</integer>
+    </map>
     <key>LogMetrics</key>
     <map>
       <key>Comment</key>

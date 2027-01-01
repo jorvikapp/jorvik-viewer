@@ -148,17 +148,17 @@ void themeChecks(SSNewUIKit::Theme theme, const char* name)
 
     // ---- colour (the boards' .k tokens; rule 6.5) ----
     expectToken(t, name, "text", dark ? "#e8eaed" : "#1b1d22");
-    expectToken(t, name, "muted", dark ? "#aab0b8" : "#4c535d");
-    // Slipstream's colours (decision 18): the accent is the logo's purple (light: the skin's deep purple), a
-    // friend the logo's blue (light: the skin's deep blue); a filled button's label the logo's ink
-    expectToken(t, name, "accent", dark ? "#a579d6" : "#6e48a8");
-    expectToken(t, name, "onAccent", dark ? "#10151e" : "#ffffff");
+    expectToken(t, name, "muted", dark ? "#b8b8b8" : "#4c535d");
+    // Jorvik's colours: the accent is the classic windows' blue (light: darker), a
+    // friend the logo's blue (light: the skin's deep blue); a filled button's label near black
+    expectToken(t, name, "accent", dark ? "#00a1e0" : "#006c98");
+    expectToken(t, name, "onAccent", dark ? "#0d1216" : "#ffffff");
     expectToken(t, name, "friend", dark ? "#99baea" : "#2b4877");
     // accent text (links): the accent a step lighter in the dark theme, so it keeps 4.5:1 on a raised
-    // surface over a white world (the logo's purple is 4.2:1 there); the accent itself in the light theme
-    expectToken(t, name, "accentText", dark ? "#af89db" : "#6e48a8");
+    // surface over a white world (the blue alone is too dark there); the accent itself in the light theme
+    expectToken(t, name, "accentText", dark ? "#5cc4f0" : "#006c98");
     // the frame rate's top band and a setting's cheapest cost: the kit's previous blue (the maintainer's
-    // round-3 call), its own token so the purple accent does not take it
+    // round-3 call), its own token so the accent does not take it
     expectToken(t, name, "best", dark ? "#6aafff" : "#1858b8");
     // an object's name: amber (the boards' --chatObject, darker in the light theme for 4.5:1 over a black world; rule 6.5: script dialogs, object lines)
     expectToken(t, name, "object", dark ? "#f2b25c" : "#8f5400");
@@ -167,10 +167,10 @@ void themeChecks(SSNewUIKit::Theme theme, const char* name)
     expectToken(t, name, "warn", dark ? "#ffc857" : "#7a4f00");
     expectToken(t, name, "ok", dark ? "#3ddc84" : "#1f9d55");
     // a selection: the accent at 18 % (light 12 %); the lighter tint 10 % (light 7 %)
-    expectToken(t, name, "selected", dark ? "#a579d62e" : "#6e48a81f");
-    expectToken(t, name, "selectedSoft", dark ? "#a579d61a" : "#6e48a812");
-    expectToken(t, name, "textSelection", dark ? "#a579d680" : "#6e48a84d");
-    expectToken(t, name, "dockFill", dark ? "#a579d64d" : "#6e48a82e");
+    expectToken(t, name, "selected", dark ? "#00a1e02e" : "#006c981f");
+    expectToken(t, name, "selectedSoft", dark ? "#00a1e01a" : "#006c9812");
+    expectToken(t, name, "textSelection", dark ? "#00a1e080" : "#006c984d");
+    expectToken(t, name, "dockFill", dark ? "#00a1e04d" : "#006c982e");
     expectToken(t, name, "field", dark ? "#00000040" : "#ffffff");
 
     // ---- legibility (rule 10.4, board 13): every colour text is drawn in reads on the surfaces over a white or a black world ----
@@ -221,18 +221,18 @@ void themeChecks(SSNewUIKit::Theme theme, const char* name)
         expect(contrast(value(t, "ok"), value(t, surface), 255) >= 3.0, std::string(name) + ": $ok on $" + surface + " is under 3:1");
 
     // ---- borders: a solid tint, never see-through (rule 10.2) ----
-    expectToken(t, name, "border", dark ? "#2a3242" : "#d9dce1");
-    expectToken(t, name, "borderStrong", dark ? "#3b4558" : "#c3c7ce");
+    expectToken(t, name, "border", dark ? "#404040" : "#d9dce1");
+    expectToken(t, name, "borderStrong", dark ? "#5a5a5a" : "#c3c7ce");
     expect(value(t, "borderSolid") == "(missing)", std::string(name) + ": $borderSolid is folded into $borderStrong");
 
     // ---- surfaces: the boards' 92 % bar and 94 % raised surfaces, a 12 dp blur behind them (10.2) ----
-    // the dark surfaces are the logo's ink (decision 18), the light ones unchanged
-    expectToken(t, name, "bar", dark ? "#10151eeb" : "#f5f6f8eb");
-    expectToken(t, name, "surface", dark ? "#10151eeb" : "#f5f6f8eb");
-    expectToken(t, name, "raised", dark ? "#19202df0" : "#fffffff0");
-    expectToken(t, name, "solid", dark ? "#10151eff" : "#f5f6f8ff");
-    expectToken(t, name, "solidRaised", dark ? "#19202dff" : "#ffffffff");
-    expectToken(t, name, "disc", dark ? "#19202d" : "#ffffff");
+    // the dark surfaces are the classic windows' grey, the light ones unchanged
+    expectToken(t, name, "bar", dark ? "#242424eb" : "#f5f6f8eb");
+    expectToken(t, name, "surface", dark ? "#242424eb" : "#f5f6f8eb");
+    expectToken(t, name, "raised", dark ? "#2e2e2ef0" : "#fffffff0");
+    expectToken(t, name, "solid", dark ? "#242424ff" : "#f5f6f8ff");
+    expectToken(t, name, "solidRaised", dark ? "#2e2e2eff" : "#ffffffff");
+    expectToken(t, name, "disc", dark ? "#2e2e2e" : "#ffffff");
     expectToken(t, name, "blur", "blur(12dp)");
     for (const char* s : { "solid", "solidRaised", "border", "borderStrong", "disc" })
         expect(opaque(value(t, s)), std::string(name) + ": $" + s + " (" + value(t, s) + ") must be opaque");

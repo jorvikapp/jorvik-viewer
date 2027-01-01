@@ -635,7 +635,7 @@ LLVKTexturePrep::QueueResult LLVKTexturePrepService::submit(
         return QueueResult::Ineligible;
     const uint64_t inputCharge = sourceCharge + inputMetadata;
 
-    std::lock_guard<std::mutex> lock(mImpl->mutex);
+    std::unique_lock<std::mutex> lock(mImpl->mutex);
     auto refused = [this](Refusal r) noexcept
     {
         addSaturating(mImpl->interval.refusals[(size_t)r], 1);
@@ -843,14 +843,6 @@ LLVKTexturePrep::QueueResult LLVKTexturePrepService::submit(
         destroyBufferNoThrow(mImpl->context, stage);
         return refused(Refusal::Allocation);
     }
-    bool posted = false;
-    try { posted = mImpl->pool->getQueue().tryPost(worker); }
-    catch (...) { posted = false; }
-    if (!posted)
-    {
-        destroyBufferNoThrow(mImpl->context, stage);
-        return refused(Refusal::Allocation);
-    }
 
     slot.generation = generation;
     slot.used = true;
@@ -885,6 +877,30 @@ LLVKTexturePrep::QueueResult LLVKTexturePrepService::submit(
     laneUsed += slot.stageBytes;
     slot.copyChain = copyLane;
     mImpl->scratchUsed += slot.scratchBytes;
+
+    // Post with the mutex released. The queue's lock is a fiber lock: taking it can switch
+    // to another coroutine on this same thread, and if that one calls into this service it
+    // would wait forever for a mutex its own thread holds. The slot is complete by now, and
+    // nothing can free it while its work is still Queued. post() switches only when the
+    // queue lock is contended (tryPost() always does), and it cannot wait for room: the
+    // queue holds kTicketCount entries, one per slot.
+    LL::WorkQueue& queue = mImpl->pool->getQueue();
+    lock.unlock();
+    bool posted = false;
+    try { posted = queue.post(worker); }
+    catch (...) { posted = false; }
+    if (!posted)
+    {
+        lock.lock();
+        // No worker will ever run this job: hand the caller's input back and undo the slot.
+        source = std::move(slot.source);
+        mainLease = std::move(slot.lease);
+        slot.metricsCollected = true;   // (never a job)
+        slot.work->state.store((uint8_t)State::Cancelled, std::memory_order_release);
+        mImpl->freeSlot(slot);
+        return refused(Refusal::Allocation);
+    }
+
     ticket.slot = (uint16_t)slotIndex;
     ticket.generation = generation;
     return QueueResult::Accepted;

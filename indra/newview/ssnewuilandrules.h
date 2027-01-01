@@ -12,6 +12,7 @@
 #pragma once
 
 #include <cmath>
+#include "../llcommon/jvcurrency.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -42,7 +43,7 @@ inline std::string thousands(long long v)
     return neg ? "-" + out : out;
 }
 inline std::string area(int m2) { return thousands(m2) + " " + kSquared; }
-inline std::string money(long long l) { return "L$" + thousands(l); }
+inline std::string money(long long l) { return JVCurrency::prefix() + thousands(l); }
 // "Mar 3, 2024"
 inline std::string dateWords(int year, int month, int day)
 {
@@ -442,7 +443,7 @@ inline std::string saleWords(const Place& p)
         return std::string();
     char per[32];
     std::snprintf(per, sizeof(per), "%.2f", p.area > 0 ? double(p.price) / double(p.area) : 0.0);
-    std::string s = money(p.price) + " (L$" + per + " per " + kSquared + ") to " + (p.buyer.empty() ? std::string("anyone") : p.buyer);
+    std::string s = money(p.price) + " (" + JVCurrency::prefix() + per + " per " + kSquared + ") to " + (p.buyer.empty() ? std::string("anyone") : p.buyer);
     s += p.withObjects ? ", objects included" : ", objects not included";
     return s;
 }
@@ -517,7 +518,7 @@ inline Switch listedSwitch(const Place& p)
     else if (!big && !p.listed)
         s.note = "only parcels of 128 m\xC2\xB2 or more";
     else
-        s.note = "L$" + std::to_string(kSearchFee) + " a week";
+        s.note = JVCurrency::prefix() + std::to_string(kSearchFee) + " a week";
     return s;
 }
 inline bool categoryEnabled(const Place& p) { return listedSwitch(p).enabled; }
@@ -775,7 +776,7 @@ inline Parsed passPrice(const std::string& text)
     Parsed r;
     double v = 0.0;
     if (!numberOf(text, true, v) || v < kPassPriceMin || v > kPassPriceMax)
-        r.error = "Type a pass price from L$1 to L$500.";
+        r.error = JVCurrency::text("Type a pass price from L$1 to L$500.");
     else
     {
         r.ok    = true;

@@ -28,6 +28,7 @@
 #include "llcrossingtrace.h"
 
 #include "llviewerregion.h"
+#include "jvgridcurrency.h"
 #include "llsafeurldisplay.h"
 #include "llseedcapabilities.h"
 #include "llthread.h"
@@ -277,6 +278,7 @@ public:
     U64 mFeatureWorkerSerial = 0;
     U64 mFeatureNextDue = 0;
     unsigned mFeatureStartFailures = 0;
+    unsigned mFeatureReadFailures = 0; // whole read budgets spent without an answer (#1807)
     bool mFeaturePending = false;
 
     LLVector3   mLastCameraOrigin;
@@ -614,7 +616,21 @@ void LLViewerRegionImpl::requestSimulatorFeatureCoro(std::string url, U64 handle
                 llcoro::suspendUntilTimeout(.25f);
             }
         }
-        if (auto region = featureRegion(handle, serial, generation)) region->mImpl->mFeaturePending = false;
+        if (auto region = featureRegion(handle, serial, generation))
+        {
+            // #1807: a simulator that answers 503 right after login left the region without its features for the
+            // whole session (no Physics Shape Type, no hover, no mesh limits). Ask again later, a bounded number of
+            // times, while the same SimulatorFeatures capability is still current.
+            auto impl = region->mImpl;
+            impl->mFeaturePending = false;
+            if (!LLApp::isExiting() && !gDisconnected && !gDoDisconnect && region->getCapability("SimulatorFeatures") == url &&
+                ++impl->mFeatureReadFailures <= 6)
+            {
+                impl->mFeaturePending = true;
+                impl->mFeatureNextDue = LLSeedCapabilities::after(LLNetworkMetrics::nowUsec(),
+                                                                  5'000'000ull * impl->mFeatureReadFailures);
+            }
+        }
         LL_WARNS("SimulatorFeatures") << "SimulatorFeatures read budget exhausted or generation retired" << LL_ENDL;
     }
     catch (const LLCoros::Stop&)
@@ -2098,76 +2114,20 @@ LLVLComposition * LLViewerRegion::getComposition() const
 
 F32 LLViewerRegion::getCompositionXY(const S32 x, const S32 y) const
 {
-    if (x >= 256)
+    const S32 width = (S32)mWidth;
+    if (x >= width || y >= width)
     {
-        if (y >= 256)
-        {
-            LLVector3d center = getCenterGlobal() + LLVector3d(256.f, 256.f, 0.f);
-            LLViewerRegion *regionp = LLWorld::getInstance()->getRegionFromPosGlobal(center);
-            if (regionp)
-            {
-                // OK, we need to do some hackery here - different simulators no longer use
-                // the same composition values, necessarily.
-                // If we're attempting to blend, then we want to make the fractional part of
-                // this region match the fractional of the adjacent.  For now, just minimize
-                // the delta.
-                F32 our_comp = getComposition()->getValueScaled(255, 255);
-                F32 adj_comp = regionp->getComposition()->getValueScaled(x - 256.f, y - 256.f);
-                while (llabs(our_comp - adj_comp) >= 1.f)
-                {
-                    if (our_comp > adj_comp)
-                    {
-                        adj_comp += 1.f;
-                    }
-                    else
-                    {
-                        adj_comp -= 1.f;
-                    }
-                }
-                return adj_comp;
-            }
-        }
-        else
-        {
-            LLVector3d center = getCenterGlobal() + LLVector3d(256.f, 0, 0.f);
-            LLViewerRegion *regionp = LLWorld::getInstance()->getRegionFromPosGlobal(center);
-            if (regionp)
-            {
-                // OK, we need to do some hackery here - different simulators no longer use
-                // the same composition values, necessarily.
-                // If we're attempting to blend, then we want to make the fractional part of
-                // this region match the fractional of the adjacent.  For now, just minimize
-                // the delta.
-                F32 our_comp = getComposition()->getValueScaled(255.f, (F32)y);
-                F32 adj_comp = regionp->getComposition()->getValueScaled(x - 256.f, (F32)y);
-                while (llabs(our_comp - adj_comp) >= 1.f)
-                {
-                    if (our_comp > adj_comp)
-                    {
-                        adj_comp += 1.f;
-                    }
-                    else
-                    {
-                        adj_comp -= 1.f;
-                    }
-                }
-                return adj_comp;
-            }
-        }
-    }
-    else if (y >= 256)
-    {
-        LLVector3d center = getCenterGlobal() + LLVector3d(0.f, 256.f, 0.f);
-        LLViewerRegion *regionp = LLWorld::getInstance()->getRegionFromPosGlobal(center);
-        if (regionp)
+        const LLVector3d pos = mImpl->mOriginGlobal + LLVector3d(x, y, 0.0);
+        if (LLViewerRegion* regionp = LLWorld::getInstance()->getRegionFromPosGlobal(pos))
         {
             // OK, we need to do some hackery here - different simulators no longer use
             // the same composition values, necessarily.
             // If we're attempting to blend, then we want to make the fractional part of
             // this region match the fractional of the adjacent.  For now, just minimize
             // the delta.
-            F32 our_comp = getComposition()->getValueScaled((F32)x, 255.f);
-            F32 adj_comp = regionp->getComposition()->getValueScaled((F32)x, y - 256.f);
+            const LLVector3 there = regionp->getPosRegionFromGlobal(pos);
+            F32 our_comp = getComposition()->getValueScaled((F32)llmin(x, width - 1), (F32)llmin(y, width - 1));
+            F32 adj_comp = regionp->getComposition()->getValueScaled(there.mV[VX], there.mV[VY]);
             while (llabs(our_comp - adj_comp) >= 1.f)
             {
                 if (our_comp > adj_comp)
@@ -2671,6 +2631,10 @@ void LLViewerRegion::setSimulatorFeatures(const LLSD& sim_features)
             if (!LLWorld::instanceExists()) return;
             const auto region = LLWorld::getInstance()->getRegionFromHandle(handle);
             if (!region || region->mImpl->mSeedClient.generation() != generation || !region->mImpl->mSeedClient.live()) return;
+            if (region == gAgent.getRegion())
+            {
+                JVGridCurrency::update();
+            }
             // if region has MaxTextureResolution, set max_texture_dimension settings, otherwise use default
             if (features.has("MaxTextureResolution"))
             {
@@ -4175,6 +4139,7 @@ void LLViewerRegion::setSeedCapability(const std::string& url)
     mSimulatorFeaturesReceived = false;
     mImpl->mFeaturePending = false;
     mImpl->mFeatureStartFailures = 0;
+    mImpl->mFeatureReadFailures = 0;
     mImpl->mFeatureNextDue = 0;
     setCapabilitiesReceived(false);
     delete mImpl->mEventPoll;

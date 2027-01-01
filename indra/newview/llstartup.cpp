@@ -29,6 +29,8 @@
 #include "llappviewer.h"
 #include "fsyspath.h"
 #include "llstartup.h"
+#include "jvgridcurrency.h"
+#include "jvregionsize.h"
 #include "llsafeurldisplay.h"
 #include "slassetblocklist.h"
 #include "slbench.h"            // #1304 render benchmark replay: no login
@@ -286,6 +288,7 @@ static bool gUseCircuitCallbackCalled = false;
 
 EStartupState LLStartUp::gStartupState = STATE_FIRST;
 LLSLURL LLStartUp::sStartSLURL;
+std::string LLStartUp::sPendingHop;
 
 static LLPointer<LLCredential> gUserCredential;
 static std::string gDisplayName;
@@ -2952,6 +2955,9 @@ bool idle_startup()
         // LLUserAuth::getInstance()->reset();
 
         LLStartUp::setStartupState( STATE_STARTED );
+        LLStartUp::dispatchPendingHop();
+        JVGridCurrency::update();
+        gAgent.addRegionChangedCallback([]() { JVGridCurrency::update(); });
         LLPanelLogin::syncCard(); // #703 in world: the login card lets the RmlUi host go
         SSNewUILoginPicture::inWorld(); // #703 the account's picture for the login card's chips, when it changed
         do_startup_frame();
@@ -3705,9 +3711,25 @@ bool LLStartUp::dispatchURL()
     return false;
 }
 
+void LLStartUp::dispatchPendingHop()
+{
+    if (!sPendingHop.empty())
+    {
+        const std::string url = std::move(sPendingHop);
+        sPendingHop.clear();
+        LLURLDispatcher::dispatch(url, LLCommandHandler::NAV_TYPE_EXTERNAL, NULL, false);
+    }
+}
+
 void LLStartUp::setStartSLURL(const LLSLURL& slurl)
 {
     LL_DEBUGS("AppInit")<<slurl.asString()<<LL_ENDL;
+
+    if (slurl.isHop())
+    {
+        setPendingHop(slurl.getSLURLString());
+        return;
+    }
 
     if ( slurl.isSpatial() )
     {
@@ -4290,6 +4312,8 @@ bool process_login_success_response()
         U32 region_x = strtoul(region_x_str.c_str(), NULL, 10);
         U32 region_y = strtoul(region_y_str.c_str(), NULL, 10);
         gFirstSimHandle = to_region_handle(region_x, region_y);
+        // OpenSim: a region larger than 256 m
+        JVRegionSize::note(gFirstSimHandle, llmax(response["region_size_x"].asInteger(), 0), llmax(response["region_size_y"].asInteger(), 0));
     }
 
     const std::string look_at_str = response["look_at"];
@@ -4412,6 +4436,8 @@ bool process_login_success_response()
     }
 
     // Request the map server url
+    JVGridCurrency::setFromLogin(response["currency"].asString());
+
     std::string map_server_url = response["map-server-url"];
     if(!map_server_url.empty())
     {

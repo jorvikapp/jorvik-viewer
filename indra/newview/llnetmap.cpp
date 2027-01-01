@@ -2252,7 +2252,8 @@ void LLNetMap::renderPropertyLines(LLImageRaw* raw, const LLVector3d& center, F3
     const S32 GRIDS_PER_EDGE = S32(real_width / GRID_STEP);
 
     const U8* ownership = region->getParcelOverlay()->getOwnership();
-    const U8* collision = (region->getHandle() == LLViewerParcelMgr::instance().getCollisionRegionHandle()) ? LLViewerParcelMgr::instance().getCollisionBitmap() : NULL;
+    const U8* collision = (region->getHandle() == LLViewerParcelMgr::instance().getCollisionRegionHandle()
+                           && (size_t)GRIDS_PER_EDGE * GRIDS_PER_EDGE / 8 <= LLViewerParcelMgr::instance().getCollisionBitmapSize()) ? LLViewerParcelMgr::instance().getCollisionBitmap() : NULL;
     for (S32 idxRow = 0; idxRow < GRIDS_PER_EDGE; idxRow++)
     {
         for (S32 idxCol = 0; idxCol < GRIDS_PER_EDGE; idxCol++)

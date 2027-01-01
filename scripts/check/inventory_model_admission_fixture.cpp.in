@@ -36,8 +36,13 @@ struct LLSD{LLSD&operator[](const char*){return *this;}template<class T>LLSD&ope
 namespace boost{template<class F,class... T>int bind(F,T...){return 0;}}
 static constexpr int _1=1,_2=2;
 struct LLNotificationsUtil{static inline unsigned alerts=0;static int getSelectedOption(const LLSD&,const LLSD&){return 0;}
-    template<class...T>static void add(const char*,T...){++alerts;}
-    template<class...T>static void add(const std::string&,T...){++alerts;}};
+    static inline std::string last;
+    template<class...T>static void add(const char* name,T...){++alerts;last=name;}
+    template<class...T>static void add(const std::string& name,T...){++alerts;last=name;}};
+// The AO's sets: how many of their animations are in the Trash
+struct SLAOSets{static inline S32 inTrash=0;static bool instanceExists(){return true;}
+    static SLAOSets& instance(){static SLAOSets s;return s;}
+    S32 countAnimationsIn(const LLUUID&,std::string& names)const{names=inTrash?"Default":"";return inTrash;}};
 static unsigned refusals=0;
 static bool inventory_operation_admitted(const LLAdmission& a){if(!a.accepted())++refusals;return a.accepted();}
 struct LLViewerInventoryCategory{
@@ -134,6 +139,13 @@ int main(){
      auto callback=m.heldPurge;m.heldPurge={};callback->fire({});callback->fire({9});
      assert(m.mEmptyFolderSource[LLFolderType::FT_TRASH].stage==Stage::Uncertain);
      advance(m);m.emptyFolderType({},LLFolderType::FT_TRASH);assert(m.purges==before);
+    }
+    {Model m;m.existing[LLFolderType::FT_TRASH]={20};
+     // The Trash holds what the AO plays: its own question, and nothing deleted by asking
+     SLAOSets::inTrash=42;m.emptyFolderType("ConfirmEmptyTrash",LLFolderType::FT_TRASH);
+     assert(LLNotificationsUtil::last=="ConfirmEmptyTrashAO"&&m.purges==0);
+     SLAOSets::inTrash=0;m.emptyFolderType("ConfirmEmptyTrash",LLFolderType::FT_TRASH);
+     assert(LLNotificationsUtil::last=="ConfirmEmptyTrash"&&m.purges==0);
     }
     {Model m;m.existing[LLFolderType::FT_TRASH]={20};
      denyAllocation=true;m.requestEmptyFolder(LLFolderType::FT_TRASH);denyAllocation=false;

@@ -58,6 +58,7 @@
 #include "llxfermanager.h"
 #include "mean_collision_data.h"
 
+#include "jvshopping.h"
 #include "llagent.h"
 #include "llagentbenefits.h"
 #include "llagentcamera.h"
@@ -2082,6 +2083,7 @@ bool LLOfferInfo::inventory_task_offer_callback(const LLSD& notification, const 
     switch(button)
     {
         case IOR_ACCEPT:
+            JVShopping::noteNewThings();
 // [RLVa:KB] - Checked: 2010-09-23 (RLVa-1.2.1)
             // Only treat the offer as 'Give to #RLV' if:
             //   - the user has enabled the feature

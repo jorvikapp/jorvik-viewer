@@ -2816,7 +2816,7 @@ void LLAgent::setStartPosition( U32 location_id )
     // this simulator.  Clamp it to the region the agent is
     // in, a little bit in on each side.
     const F32 INSET = 0.5f; //meters
-    const F32 REGION_WIDTH = LLWorld::getInstance()->getRegionWidthInMeters();
+    const F32 REGION_WIDTH = mRegionp->getWidth();
 
     LLVector3 agent_pos = getPositionAgent();
 
@@ -4719,6 +4719,21 @@ void LLAgent::restoreCanceledTeleportRequest()
         gTeleportDisplay = true;
         gTeleportDisplayTimer.reset();
     }
+}
+
+void LLAgent::teleportInRegion(U64 region_handle, const LLVector3& pos_local)
+{
+    if (pos_local.mV[VX] < REGION_WIDTH_METERS && pos_local.mV[VY] < REGION_WIDTH_METERS)
+    {
+        teleportViaLocation(from_region_handle(region_handle) + LLVector3d(pos_local));
+        return;
+    }
+    if (RlvActions::isRlvEnabled() && !RlvUtil::isForceTp() && !RlvActions::canTeleportToLocation())
+    {
+        RlvUtil::notifyBlocked(RlvStringKeys::Blocked::Teleport);
+        return;
+    }
+    teleportRequest(region_handle, pos_local);
 }
 
 void LLAgent::teleportViaLocation(const LLVector3d& pos_global)

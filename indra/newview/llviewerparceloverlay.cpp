@@ -167,10 +167,10 @@ bool LLViewerParcelOverlay::encroachesOwned(const std::vector<LLBBox>& boxes) co
         LLVector3 min = boxes[i].getMinAgent();
         LLVector3 max = boxes[i].getMaxAgent();
 
-        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 top    = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 bottom = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
+        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 top    = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 bottom = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
 
         for (S32 row = top; row <= bottom; row++)
         {
@@ -195,10 +195,10 @@ bool LLViewerParcelOverlay::encroachesOnUnowned(const std::vector<LLBBox>& boxes
         LLVector3 min = boxes[i].getMinAgent();
         LLVector3 max = boxes[i].getMaxAgent();
 
-        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 top    = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 bottom = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
+        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 top    = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 bottom = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
 
         for (S32 row = top; row <= bottom; row++)
         {
@@ -226,16 +226,16 @@ bool LLViewerParcelOverlay::encroachesOnNearbyParcel(const std::vector<LLBBox>& 
         // If an object crosses region borders it crosses a parcel
         if (   min.mV[VX] < 0
             || min.mV[VY] < 0
-            || max.mV[VX] > REGION_WIDTH_METERS
-            || max.mV[VY] > REGION_WIDTH_METERS)
+            || max.mV[VX] > mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS
+            || max.mV[VY] > mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS)
         {
             return true;
         }
 
-        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 bottom = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
-        S32 top    = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, REGION_WIDTH_METERS - 1.f));
+        S32 left   = S32(llclamp((min.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 right  = S32(llclamp((max.mV[VX] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 bottom = S32(llclamp((min.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
+        S32 top    = S32(llclamp((max.mV[VY] / PARCEL_GRID_STEP_METERS), 0.f, mParcelGridsPerEdge * PARCEL_GRID_STEP_METERS - 1.f));
 
         const S32 GRIDS_PER_EDGE = mParcelGridsPerEdge;
 
@@ -441,15 +441,16 @@ void LLViewerParcelOverlay::uncompressLandOverlay(S32 chunk, U8* packed_overlay)
 {
     // Unpack the message data into the ownership array
     S32 size = mParcelGridsPerEdge * mParcelGridsPerEdge;
-    S32 chunk_size = size / PARCEL_OVERLAY_CHUNKS;
+    // Always as many cells as in a quarter of a 256 m region: OpenSim's larger regions send more
+    // pieces, not larger ones.
+    constexpr S32 CELLS_256 = (S32)(REGION_WIDTH_METERS / PARCEL_GRID_STEP_METERS);
+    constexpr S32 chunk_size = CELLS_256 * CELLS_256 / PARCEL_OVERLAY_CHUNKS;
 
-    // OpenSim var-regions (larger than 256m) send more than
-    // PARCEL_OVERLAY_CHUNKS pieces; the overlay is sized for one 256m region,
-    // so anything past it would overwrite the heap. Drop those pieces.
-    if (chunk < 0 || chunk >= PARCEL_OVERLAY_CHUNKS || !packed_overlay)
+    // Never past the end of the overlay.
+    if (chunk < 0 || chunk >= size / chunk_size || !packed_overlay)
     {
         LL_WARNS_ONCE("ParcelOverlay") << "Ignoring parcel overlay chunk " << chunk
-            << " (region larger than 256m?)" << LL_ENDL;
+            << " of a " << mRegion->getWidth() << " m region" << LL_ENDL;
         return;
     }
 

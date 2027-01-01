@@ -11,6 +11,7 @@
 #include <map>
 #include <new>
 #include <sstream>
+#include <string>
 #include <variant>
 #include <vector>
 static double fakeNow = 0.;
@@ -85,6 +86,7 @@ struct Log { template<class T> Log& operator<<(const T&) { return *this; } };
 #define LL_ENDL 0
 #define LL_PROFILE_ZONE_SCOPED_CATEGORY_APP
 namespace LLError { struct LLUserWarningMsg { static void showOutOfMemory() {} }; }
+namespace JVRegionSize { inline void noteEvent(const std::string&, const LLSD&) {} }   // checks/large_regions.py
 namespace LLCore {
 using HttpHandle = void*;
 constexpr int HE_OP_CANCELED = 1, HE_BAD_ALLOC = 10;

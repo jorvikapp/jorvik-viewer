@@ -8,6 +8,6 @@ Icon=org.slipstreamviewer.Slipstream
 Terminal=false
 Categories=Game;Simulation;
 Keywords=Second Life;SL;virtual world;metaverse;OpenSim;
-MimeType=x-scheme-handler/secondlife;x-scheme-handler/x-grid-location-info;
+MimeType=x-scheme-handler/hop;x-scheme-handler/secondlife;x-scheme-handler/x-grid-location-info;
 StartupNotify=true
 StartupWMClass=org.slipstreamviewer.Slipstream

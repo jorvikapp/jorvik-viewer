@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloaterpay.h"
+#include "jvcurrency.h"
 
 #include "message.h"
 #include "llfloater.h"
@@ -277,7 +278,7 @@ void LLFloaterPay::processPayPriceReply(LLMessageSystem* msg, void **userdata)
             msg->getS32Fast(_PREHASH_ButtonData,_PREHASH_PayButton,pay_button,i);
             if (pay_button > 0)
             {
-                std::string button_str = "L$";
+                std::string button_str = JVCurrency::prefix();
                 button_str += LLResMgr::getInstance()->getMonetaryString( pay_button );
 
                 self->mQuickPayButton[i]->setLabelSelected(button_str);
@@ -297,7 +298,7 @@ void LLFloaterPay::processPayPriceReply(LLMessageSystem* msg, void **userdata)
         }
 
         // build a string containing the maximum value and calc nerw button width from it.
-        std::string balance_str = "L$";
+        std::string balance_str = JVCurrency::prefix();
         balance_str += LLResMgr::getInstance()->getMonetaryString( max_pay_amount );
         const LLFontGL* font = LLFontGL::getFontSansSerif();
         S32 new_button_width = font->getWidth( std::string(balance_str));

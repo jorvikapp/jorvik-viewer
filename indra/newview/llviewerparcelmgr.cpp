@@ -208,13 +208,6 @@ LLViewerParcelMgr::LLViewerParcelMgr()
     S32 overlay_size = mParcelsPerEdge * mParcelsPerEdge / PARCEL_OVERLAY_CHUNKS;
     sPackedOverlay = new U8[overlay_size];
 
-    mAgentParcelOverlay = new U8[mParcelsPerEdge * mParcelsPerEdge];
-    S32 i;
-    for (i = 0; i < mParcelsPerEdge * mParcelsPerEdge; i++)
-    {
-        mAgentParcelOverlay[i] = 0;
-    }
-
     mTeleportInProgress = true; // the initial parcel update is treated like teleport
 }
 
@@ -257,9 +250,6 @@ LLViewerParcelMgr::~LLViewerParcelMgr()
 
     delete[] sPackedOverlay;
     sPackedOverlay = NULL;
-
-    delete[] mAgentParcelOverlay;
-    mAgentParcelOverlay = NULL;
 
     sBlockedImage = NULL;
     sPassImage = NULL;
@@ -383,6 +373,12 @@ void LLViewerParcelMgr::writeHighlightSegments(F32 west, F32 south, F32 east,
     S32 min_y = ll_round( south / PARCEL_GRID_STEP_METERS );
     S32 max_y = ll_round( north / PARCEL_GRID_STEP_METERS );
 
+    // The highlight covers 256 m: a selection beyond that (OpenSim's larger regions) has none.
+    if (max_x > mParcelsPerEdge || max_y > mParcelsPerEdge)
+    {
+        return;
+    }
+
     const S32 STRIDE = mParcelsPerEdge+1;
 
     // south edge
@@ -454,11 +450,13 @@ void LLViewerParcelMgr::writeSegmentsFromBitmap(U8* bitmap, U8* segments)
 }
 
 
-void LLViewerParcelMgr::writeAgentParcelFromBitmap(U8* bitmap)
+void LLViewerParcelMgr::writeAgentParcelFromBitmap(U8* bitmap, S32 cells_per_edge)
 {
     S32 x;
     S32 y;
-    const S32 IN_STRIDE = mParcelsPerEdge;
+    const S32 IN_STRIDE = cells_per_edge;
+    mAgentParcelsPerEdge = cells_per_edge;
+    mAgentParcelOverlay.assign((size_t)cells_per_edge * cells_per_edge, 0);
 
     for (y = 0; y < IN_STRIDE; y++)
     {
@@ -1016,14 +1014,13 @@ bool LLViewerParcelMgr::inAgentParcel(const LLVector3d &pos_global) const
     S32 row =    S32(pos_region.mV[VY] / PARCEL_GRID_STEP_METERS);
     S32 column = S32(pos_region.mV[VX] / PARCEL_GRID_STEP_METERS);
 
-    // Var-regions (OpenSim) can put the agent past 256m; the overlay only
-    // covers 256m, so don't read past its end.
-    if (row < 0 || column < 0 || row >= mParcelsPerEdge || column >= mParcelsPerEdge)
+    // Never past the end of the overlay.
+    if (row < 0 || column < 0 || row >= mAgentParcelsPerEdge || column >= mAgentParcelsPerEdge)
     {
         return false;
     }
 
-    if (mAgentParcelOverlay[row*mParcelsPerEdge + column])
+    if (mAgentParcelOverlay[row*mAgentParcelsPerEdge + column])
     {
         return true;
     }
@@ -2007,16 +2004,16 @@ void LLViewerParcelMgr::processParcelProperties(LLMessageSystem *msg, void **use
         if (parcel == parcel_mgr.mAgentParcel)
         {
             // new agent parcel
-            S32 bitmap_size =   parcel_mgr.mParcelsPerEdge
-                                * parcel_mgr.mParcelsPerEdge
-                                / 8;
+            LLViewerRegion* parcel_region = LLWorld::getInstance()->getRegion(msg->getSender());
+            const S32 cells_per_edge = parcel_region ? (S32)(parcel_region->getWidth() / PARCEL_GRID_STEP_METERS) : parcel_mgr.mParcelsPerEdge;
+            S32 bitmap_size = cells_per_edge * cells_per_edge / 8;
             S32 wire_size = msg->getSizeFast(_PREHASH_ParcelData, _PREHASH_Bitmap);
             if (wire_size == bitmap_size)
             {
                 U8* bitmap = new U8[ bitmap_size ];
                 msg->getBinaryDataFast(_PREHASH_ParcelData, _PREHASH_Bitmap, bitmap, bitmap_size);
 
-                parcel_mgr.writeAgentParcelFromBitmap(bitmap);
+                parcel_mgr.writeAgentParcelFromBitmap(bitmap, cells_per_edge);
                 delete[] bitmap;
             }
             else

@@ -27,6 +27,7 @@
 #include "linden_common.h"
 
 #include "llnotifications.h"
+#include "jvcurrency.h"
 #include "llnotificationtemplate.h"
 #include "llnotificationvisibilityrule.h"
 
@@ -364,7 +365,7 @@ void LLNotificationForm::formatElements(const LLSD& substitutions)
         // format "text" component of each form element
         if ((*it).has("text"))
         {
-            std::string text = (*it)["text"].asString();
+            std::string text = JVCurrency::text((*it)["text"].asString());
             LLStringUtil::format(text, substitutions);
             (*it)["text"] = text;
         }
@@ -914,7 +915,7 @@ std::string LLNotification::getMessage() const
     if (!mTemplatep)
         return std::string();
 
-    std::string message = mTemplatep->mMessage;
+    std::string message = JVCurrency::text(mTemplatep->mMessage);
     LLStringUtil::format(message, mSubstitutions);
     return message;
 }
@@ -931,7 +932,7 @@ std::string LLNotification::getFooter() const
 
 std::string LLNotification::getLabel() const
 {
-    std::string label = mTemplatep->mLabel;
+    std::string label = JVCurrency::text(mTemplatep->mLabel);
     LLStringUtil::format(label, mSubstitutions);
     return (mTemplatep ? label : "");
 }

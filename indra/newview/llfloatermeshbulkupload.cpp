@@ -24,6 +24,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloatermeshbulkupload.h"
+#include "jvcurrency.h"
 
 #include "llbutton.h"
 #include "llcallbacklist.h"
@@ -550,7 +551,7 @@ std::string LLFloaterMeshBulkUpload::statusText(const Entry& entry)
     case ST_INVALID:        text = "Problem"; break;
     case ST_QUOTE_FAILED:   text = "Fee request failed"; break;
     case ST_UPLOADING:      text = "Uploading..."; break;
-    case ST_UPLOADED:       text = llformat("Uploaded, charged L$%d", entry.mChargedFee); break;
+    case ST_UPLOADED:       text = JVCurrency::text(llformat("Uploaded, charged L$%d", entry.mChargedFee)); break;
     case ST_FAILED:         text = "Upload failed, not charged"; break;
     case ST_FAILED_UNKNOWN: text = "Upload failed, charge unknown"; break;
     }
@@ -600,11 +601,11 @@ void LLFloaterMeshBulkUpload::refreshList()
         std::string fee = "-";
         if (entry.mStatus == ST_UPLOADED)
         {
-            fee = llformat("L$%d", entry.mChargedFee);
+            fee = JVCurrency::text(llformat("L$%d", entry.mChargedFee));
         }
         else if (entry.mQuotedFee >= 0)
         {
-            fee = llformat("L$%d", entry.mQuotedFee) + (entry.mQuoteGen == mCarriedGen ? "" : " (old settings)");
+            fee = JVCurrency::text(llformat("L$%d", entry.mQuotedFee)) + (entry.mQuoteGen == mCarriedGen ? "" : " (old settings)");
         }
         const std::string li = entry.mLandImpact >= 0.f ? llformat("%.1f", entry.mLandImpact) : std::string("-");
 
@@ -679,8 +680,8 @@ void LLFloaterMeshBulkUpload::refreshButtons()
         }
     }
 
-    std::string totals = llformat("%d models. Uploaded %d (charged L$%d). Remaining %d: %d quoted, L$%d, land impact %.1f.",
-                                  models, uploaded, charged, remaining, quoted, quoted_fee, quoted_li);
+    std::string totals = JVCurrency::text(llformat("%d models. Uploaded %d (charged L$%d). Remaining %d: %d quoted, L$%d, land impact %.1f.",
+                                  models, uploaded, charged, remaining, quoted, quoted_fee, quoted_li));
     if (failed || unknown)
     {
         totals += llformat(" Failed: %d not charged, %d charge unknown.", failed, unknown);
@@ -730,8 +731,9 @@ void LLFloaterMeshBulkUpload::refreshButtons()
     getChild<LLTextBox>("destination_text")->setTextArg("[FOLDER]", dest);
 }
 
-void LLFloaterMeshBulkUpload::log(const std::string& line)
+void LLFloaterMeshBulkUpload::log(const std::string& words)
 {
+    const std::string line = JVCurrency::text(words);
     LL_INFOS("MeshBulkUpload") << line << LL_ENDL;
     if (mLog)
     {
@@ -1704,8 +1706,8 @@ void LLFloaterMeshBulkUpload::onPreviewFeeReceived(LLFloaterModelPreview* fmp)
         }
         if (entry.mConfirmedFee < 0 || entry.mQuotedFee < 0 || entry.mQuotedFee > entry.mConfirmedFee)
         {
-            self->skipInProgress(entry, llformat("its fee rose to L$%d, more than the L$%d confirmed; not uploaded",
-                                                 entry.mQuotedFee, entry.mConfirmedFee));
+            self->skipInProgress(entry, JVCurrency::text(llformat("its fee rose to L$%d, more than the L$%d confirmed; not uploaded",
+                                                 entry.mQuotedFee, entry.mConfirmedFee)));
             self->stopRun(llformat("%s now costs L$%d, more than the L$%d you confirmed. Stopped; Upload all remaining "
                                    "asks again, or Load in uploader shows it to upload by hand.",
                                    entry.mGroup.mName.c_str(), entry.mQuotedFee, entry.mConfirmedFee));
@@ -1779,7 +1781,7 @@ void LLFloaterMeshBulkUpload::autoUploadCurrent(LLFloaterModelPreview* fmp)
     }
     else if (!can_afford_transaction(entry.mQuotedFee))
     {
-        why = llformat("not enough L$ for its fee of L$%d", entry.mQuotedFee);
+        why = JVCurrency::text(llformat("not enough L$ for its fee of L$%d", entry.mQuotedFee));
     }
     if (why.empty())
     {

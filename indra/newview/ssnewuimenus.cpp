@@ -1,6 +1,7 @@
 // #703 The new interface without the classic menu bar (see ssnewuimenus.h).
 #include "llviewerprecompiledheaders.h"
 #include "ssnewuimenus.h"
+#include "jvcurrency.h"
 #include "ssnewuimenustate.h"
 #include "ssnewuiplace.h" // the place field's key (task 22)
 #include "ssnewuimenucatalog.h"
@@ -454,7 +455,7 @@ void build(State* s)
     switch (level.page)
     {
         case SSNewUIMenus::Page::Balance:
-            addFunc(s, "Buy L$", std::string(),
+            addFunc(s, JVCurrency::text("Buy L$"), std::string(),
                     []()
                     {
                         LLBuyCurrencyHTML::openCurrencyFloater();
@@ -1629,7 +1630,7 @@ void SSNewUIMenus::toggle(Page page, int right, int top)
     s->offset = 0;
     s->right  = right;
     s->top    = top;
-    s->stack.push_back({ page, LLHandle<LLView>(), titleOf(page), false });
+    s->stack.push_back({ page, LLHandle<LLView>(), JVCurrency::text(titleOf(page)), false });
     build(s);
     if(s->stack.empty()) return;
     place(s);

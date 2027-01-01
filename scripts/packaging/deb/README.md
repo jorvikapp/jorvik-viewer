@@ -54,7 +54,7 @@ newer file; `sudo apt remove slipstream-viewer` uninstalls (user data in
   `SLIPSTREAM_SKIP_MEDIA_CHECK=1`. Not a symlink: the wrapper finds
   `build_data.json` from its own unresolved `$0`.
 - `/usr/share/applications/slipstream.desktop`: `Exec=slipstream %u`,
-  `MimeType=x-scheme-handler/secondlife;x-scheme-handler/x-grid-location-info;`
+  `MimeType=x-scheme-handler/hop;x-scheme-handler/secondlife;x-scheme-handler/x-grid-location-info;`
   (the two schemes the Windows installer registers and `llslurl.cpp` parses;
   the tarball wrapper's per-user entry registers no MimeType at all), and
   `StartupWMClass` set to the channel from `build_data.json`.

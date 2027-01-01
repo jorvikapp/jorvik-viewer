@@ -4199,7 +4199,7 @@ bool LLAppViewer::initConfiguration()
     {
         start_slurl = starting_location;
         LLStartUp::setStartSLURL(start_slurl);
-        if(start_slurl.getType() == LLSLURL::LOCATION)
+        if(start_slurl.getType() == LLSLURL::LOCATION && !start_slurl.isHop())
         {
             LLGridManager::getInstance()->setGridChoice(start_slurl.getGrid());
         }

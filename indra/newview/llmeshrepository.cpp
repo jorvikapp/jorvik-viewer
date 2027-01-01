@@ -2894,6 +2894,14 @@ try
                         if (enqueueFetch(mLODReqQ, req)) ++LLMeshRepository::sLODProcessing;
                     }
                 }
+                else if (pending_lods[i] > 0)
+                {
+                    // An object asked for this LOD before the header was here, and the header
+                    // says the mesh has none: report it, so the object takes a LOD the mesh
+                    // does have instead of waiting undrawn (from Firestorm, by Kitely).
+                    LLMutexLock lock(mLoadedMutex);
+                    mUnavailableQ.push_back(LODRequest(mesh_params, i));
+                }
             }
         }
     }
@@ -5662,7 +5670,7 @@ catch (const std::bad_alloc&)
 // #485 network-DD gate. Main thread. Horizontal (X/Y) distance only: a sim's full
 // height stays eligible (from a skybox you still load the ground below, and vice versa).
 // Own avatar's attachments and HUDs are exempt; other avatars' attachments are gated by
-// where they are. mNetGateDist is set once per frame by notifyLoadedMeshes (0 = off).
+// where the avatar is. mNetGateDist is set once per frame by notifyLoadedMeshes (0 = off).
 bool LLMeshRepository::netGateAllows(LLVOVolume* vobj) const
 {
     if (mNetGateDist <= 0.f || !vobj)
@@ -5673,16 +5681,21 @@ bool LLMeshRepository::netGateAllows(LLVOVolume* vobj) const
     {
         return true;
     }
+    const LLViewerObject* placed = vobj;
     if (vobj->isAttachment())
     {
-        LLVOAvatar* av = vobj->getAvatar();
+        LLVOAvatar* av = vobj->getAvatarAncestor();   // (the wearer; getAvatar() is a worn animesh's own)
         if (!av || av->isSelf())
         {
             return true;
         }
+        // #1850: an attachment is where its wearer is. Its own drawable is not moved along with
+        // other avatars (LLVOAvatar::idleUpdateMisc), so it can still say where the avatar was
+        // before its seat arrived -- near the region origin -- and hold the load back for good.
+        placed = av;
     }
     static LLCachedControl<F32> s_margin(gSavedSettings, "SLMeshNetGateMargin", 16.f);
-    const LLVector3d d = vobj->getPositionGlobal() - mNetGateCenter;
+    const LLVector3d d = placed->getPositionGlobal() - mNetGateCenter;
     const F64 r = (F64)mNetGateDist + (F64)vobj->getScale().magVec() * 0.5 + (F64)llmax((F32)s_margin, 0.f);
     return d.mdV[VX] * d.mdV[VX] + d.mdV[VY] * d.mdV[VY] <= r * r;
 }

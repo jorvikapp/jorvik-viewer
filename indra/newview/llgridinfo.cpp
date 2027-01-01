@@ -79,20 +79,20 @@ namespace
         return bases;
     }
 
-    void fetchCoro(std::string typed_uri, LLGridInfo::result_fn_t callback)
+    // Asks each address in turn (in a coroutine); the first real answer goes in info and base
+    bool askGrid(const std::string& typed_uri, LLSD& info, std::string& answered_base, std::string& last_error)
     {
         std::vector<std::string> bases = candidate_bases(typed_uri);
         if (bases.empty())
         {
-            callback(false, std::string(), LLTrans::getString("GridFetchNoURI"));
-            return;
+            last_error = LLTrans::getString("GridFetchNoURI");
+            return false;
         }
 
         LLCoreHttpUtil::HttpCoroutineAdapter::ptr_t
             httpAdapter(new LLCoreHttpUtil::HttpCoroutineAdapter("gridInfoCoro", LLCore::HttpRequest::DEFAULT_POLICY_ID));
         LLCore::HttpRequest::ptr_t httpRequest(new LLCore::HttpRequest);
 
-        std::string last_error;
         for (const std::string& base : bases)
         {
             LLCore::HttpOptions::ptr_t httpOpts(new LLCore::HttpOptions);
@@ -120,27 +120,37 @@ namespace
             }
 
             const LLSD::Binary& raw = result[LLCoreHttpUtil::HttpCoroutineAdapter::HTTP_RESULTS_RAW].asBinary();
-            LLSD info;
             if (raw.size() > MAX_GRID_INFO_BYTES || !LLGridInfo::parseGridInfo(std::string(raw.begin(), raw.end()), info))
             {
                 LL_WARNS("GridManager") << url << " did not answer with grid information" << LL_ENDL;
                 last_error = LLTrans::getString("GridFetchInvalid", args);
                 continue;
             }
+            answered_base = base;
+            return true;
+        }
+        return false;
+    }
 
-            std::string grid_name, error;
-            if (LLGridManager::getInstance()->addOpenSimGrid(info, base, grid_name, error))
-            {
-                callback(true, grid_name, std::string());
-            }
-            else
-            {
-                // a failed save still leaves the grid usable for this session
-                callback(!grid_name.empty(), grid_name, error);
-            }
+    void fetchCoro(std::string typed_uri, LLGridInfo::result_fn_t callback)
+    {
+        LLSD info;
+        std::string base, error;
+        if (!askGrid(typed_uri, info, base, error))
+        {
+            callback(false, std::string(), error);
             return;
         }
-        callback(false, std::string(), last_error);
+        std::string grid_name;
+        if (LLGridManager::getInstance()->addOpenSimGrid(info, base, grid_name, error))
+        {
+            callback(true, grid_name, std::string());
+        }
+        else
+        {
+            // a failed save still leaves the grid usable for this session
+            callback(!grid_name.empty(), grid_name, error);
+        }
     }
 }
 
@@ -167,4 +177,15 @@ bool LLGridInfo::parseGridInfo(const std::string& body, LLSD& info)
 void LLGridInfo::addGridFromURI(const std::string& uri, result_fn_t callback)
 {
     LLCoros::instance().launch("LLGridInfo::fetchCoro", [uri, callback]() { fetchCoro(uri, callback); });
+}
+
+void LLGridInfo::askFromURI(const std::string& uri, info_fn_t callback)
+{
+    LLCoros::instance().launch("LLGridInfo::askCoro", [uri, callback]()
+    {
+        LLSD info;
+        std::string base, error;
+        const bool answered = askGrid(uri, info, base, error);
+        callback(answered, info);
+    });
 }

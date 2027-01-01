@@ -11,6 +11,7 @@
 #pragma once
 
 #include <algorithm>
+#include "../llcommon/jvcurrency.h"
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -73,7 +74,7 @@ inline std::vector<std::string> chips(const Facts& f, const std::string& title)
     if (!f.openEnrollment)
         out.push_back("Invitation only");
     else
-        out.push_back(f.fee > 0 ? "Costs L$" + fmtInt(f.fee) + " to join" : std::string("Anyone can join"));
+        out.push_back(f.fee > 0 ? "Costs " + JVCurrency::prefix() + fmtInt(f.fee) + " to join" : std::string("Anyone can join"));
     return out;
 }
 
@@ -162,9 +163,9 @@ inline std::string joinText(int fee)
 {
     if (fee < 0)
         return "You're not a member. Joining is by invitation.";
-    return fee > 0 ? "You're not a member. Joining costs L$" + fmtInt(fee) + "." : std::string("You're not a member. Joining is free.");
+    return fee > 0 ? "You're not a member. Joining costs " + JVCurrency::prefix() + fmtInt(fee) + "." : std::string("You're not a member. Joining is free.");
 }
-inline std::string joinLabel(int fee) { return fee > 0 ? "Join for L$" + fmtInt(fee) : std::string("Join"); }
+inline std::string joinLabel(int fee) { return fee > 0 ? "Join for " + JVCurrency::prefix() + fmtInt(fee) : std::string("Join"); }
 
 // ---- tabs ----
 enum class Tab
@@ -453,7 +454,7 @@ inline std::vector<FactRow> aboutFacts(const Facts& f, bool inSearch)
 {
     std::vector<FactRow> out;
     out.push_back({ "Joining", !f.openEnrollment ? std::string("By invitation")
-                                                 : f.fee > 0 ? "Anyone can join, L$" + fmtInt(f.fee) : std::string("Anyone can join, free") });
+                                                 : f.fee > 0 ? "Anyone can join, " + JVCurrency::prefix() + fmtInt(f.fee) : std::string("Anyone can join, free") });
     out.push_back({ "Content", f.maturePublish ? "Moderate" : "General" });
     if (f.member)
         out.push_back({ "In search", inSearch ? "Shown" : "Hidden" });
@@ -847,7 +848,7 @@ inline constexpr int kWeekDays  = 7; // SUMMARY_INTERVAL
 inline constexpr int kWeeksBack = 8; // SUMMARY_MAX
 inline bool canEarlier(Report r, int weeksAgo) { return r != Report::Planning && weeksAgo < kWeeksBack; }
 inline bool canLater(Report r, int weeksAgo) { return r != Report::Planning && weeksAgo > 0; }
-inline std::string money(long long v) { return v < 0 ? std::string(kMinus) + "L$" + grouped(-v) : "L$" + grouped(v); }
+inline std::string money(long long v) { return v < 0 ? std::string(kMinus) + JVCurrency::prefix() + grouped(-v) : JVCurrency::prefix() + grouped(v); }
 inline const char* monthWord(int m)
 {
     static const char* const kMonths[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };

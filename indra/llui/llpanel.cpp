@@ -33,6 +33,7 @@
 
 #include "llfocusmgr.h"
 #include "llfontgl.h"
+#include "jvcurrency.h"
 #include "llrect.h"
 #include "llerror.h"
 #include "lldir.h"
@@ -594,7 +595,7 @@ std::string LLPanel::getString(std::string_view name, const LLStringUtil::format
     if (found_it != mUIStrings.end())
     {
         // make a copy as format works in place
-        LLUIString formatted_string = LLUIString(found_it->second);
+        LLUIString formatted_string = LLUIString(JVCurrency::text(found_it->second));
         formatted_string.setArgList(args);
         return formatted_string.getString();
     }
@@ -615,7 +616,7 @@ std::string LLPanel::getString(std::string_view name) const
     ui_string_map_t::const_iterator found_it = mUIStrings.find(name);
     if (found_it != mUIStrings.end())
     {
-        return found_it->second;
+        return JVCurrency::text(found_it->second);
     }
     std::string err_str("Failed to find string " + std::string(name) +" in panel " + getName()); //*TODO: Translate
     if(LLUI::getInstance()->mSettingGroups["config"]->getBOOL("QAMode"))

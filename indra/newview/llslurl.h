@@ -86,6 +86,9 @@ public:
     LLSD        getAppQueryMap() const { return mAppQueryMap; }
     LLSD        getAppPath() const { return mAppPath; }
 
+    // a hop:// link: getRegion() is then the name the simulator looks up, grid.example:8002:Region
+    bool        isHop() const { return !mHopURL.empty(); }
+
     bool        isValid() const { return mType != INVALID; }
     bool        isSpatial() const { return (mType == LAST_LOCATION) || (mType == HOME_LOCATION) || (mType == LOCATION); }
 
@@ -110,6 +113,7 @@ protected:
     std::string mGrid;  // reference to grid manager grid
     std::string mRegion;
     LLVector3  mPosition;
+    std::string mHopURL; // the hop:// link this came from, if it was one
 };
 
 #endif // LLSLURL_H

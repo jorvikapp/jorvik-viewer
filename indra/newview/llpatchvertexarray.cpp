@@ -65,16 +65,11 @@ void LLPatchVertexArray::create(U32 surface_width, U32 patch_width, F32 meters_p
         surface_width = temp;
     }
 
-    // Make sure (surface_width-1) is equal to a power_of_two.
-    // (The -1 is there because an LLSurface has a buffer of 1 on
-    // its East and North edges).
+    // Any multiple of the patch width will do: OpenSim's large regions are not all a power of
+    // two (1280 m). The -1 is there because an LLSurface has a buffer of 1 on its East and
+    // North edges.
     U32 power_of_two = 1;
-    while (power_of_two < (surface_width-1))
-    {
-        power_of_two *= 2;
-    }
-
-    if (power_of_two == (surface_width-1))
+    if (surface_width > 1)
     {
         mSurfaceWidth = surface_width;
 
@@ -108,7 +103,7 @@ void LLPatchVertexArray::create(U32 surface_width, U32 patch_width, F32 meters_p
             mPatchOrder = 0;
         }
     }
-    else // surface_width is not a power of two...
+    else // no surface
     {
         mSurfaceWidth = 0;
         mPatchWidth = 0;

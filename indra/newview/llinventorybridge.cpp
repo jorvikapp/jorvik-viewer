@@ -1516,7 +1516,7 @@ void LLInvFVBridge::removeBatch(std::vector<LLFolderViewModelItem*>& batch)
         item = (LLViewerInventoryItem*)model->getItem(bridge->getUUID());
         if (item)
         {
-            if(LLAssetType::AT_GESTURE == item->getType())
+            if (LLGestureMgr::instance().trashingDeactivates(item))
             {
                 gestures_to_deactivate.push_back(item->getUUID());
             }
@@ -1535,7 +1535,7 @@ void LLInvFVBridge::removeBatch(std::vector<LLFolderViewModelItem*>& batch)
             gInventory.collectDescendents( cat->getUUID(), descendent_categories, descendent_items, false );
             for (j=0; j<descendent_items.size(); j++)
             {
-                if(LLAssetType::AT_GESTURE == descendent_items[j]->getType())
+                if (LLGestureMgr::instance().trashingDeactivates(descendent_items[j]))
                 {
                     gestures_to_deactivate.push_back(descendent_items[j]->getUUID());
                 }
@@ -4301,8 +4301,7 @@ bool LLFolderBridge::dragCategoryIntoFolder(LLInventoryCategory* inv_cat,
                 for (S32 i=0; i < descendent_items.size(); i++)
                 {
                     LLInventoryItem* item = descendent_items[i];
-                    if (item->getType() == LLAssetType::AT_GESTURE
-                        && LLGestureMgr::instance().isGestureActive(item->getUUID()))
+                    if (LLGestureMgr::instance().trashingDeactivates(item))
                     {
                         LLGestureMgr::instance().deactivateGesture(item->getUUID());
                     }
@@ -7089,6 +7088,9 @@ bool LLFolderBridge::dragItemIntoFolder(LLInventoryItem* inv_item,
                 }
             }
 
+            // Asked before the move: afterwards a link is no longer in the current outfit
+            const bool switch_off_gesture = move_is_into_trash && LLGestureMgr::instance().trashingDeactivates(inv_item);
+
             //--------------------------------------------------------------------------------
             // Destination folder logic
             //
@@ -7146,8 +7148,7 @@ bool LLFolderBridge::dragItemIntoFolder(LLInventoryItem* inv_item,
                 if (cb) cb->fire(inv_item->getUUID());
             }
 
-            if (inv_item->getType() == LLAssetType::AT_GESTURE
-                && LLGestureMgr::instance().isGestureActive(inv_item->getUUID()) && move_is_into_trash)
+            if (switch_off_gesture)
             {
                 LLGestureMgr::instance().deactivateGesture(inv_item->getUUID());
             }
@@ -8267,7 +8268,10 @@ bool LLGestureBridge::removeItem()
 
     // This will also force close the preview window, if it exists.
     // This may actually delete *this, if mUUID is in the COF.
-    LLGestureMgr::instance().deactivateGesture(item_id);
+    if (LLGestureMgr::instance().trashingDeactivates(model->getItem(item_id)))
+    {
+        LLGestureMgr::instance().deactivateGesture(item_id);
+    }
 
     // If deactivateGesture deleted *this, then return out immediately.
     if (!model->getObject(item_id))

@@ -285,7 +285,9 @@ void LLSurface::initTextures()
         mWaterObjp = (LLVOWater *)gObjectList.createObjectViewer(LLViewerObject::LL_VO_WATER, mRegionp);
         gPipeline.createObject(mWaterObjp);
         LLVector3d water_pos_global = from_region_handle(mRegionp->getHandle());
-        water_pos_global += LLVector3d(128.0, 128.0, DEFAULT_WATER_HEIGHT);     // region doesn't have a valid water height yet
+        const F32 region_width = mRegionp->getWidth();
+        mWaterObjp->setScale(LLVector3(region_width, region_width, 0.f));
+        water_pos_global += LLVector3d(0.5 * region_width, 0.5 * region_width, DEFAULT_WATER_HEIGHT);     // region doesn't have a valid water height yet
         mWaterObjp->setPositionGlobal(water_pos_global);
     }
 }
@@ -315,8 +317,8 @@ void LLSurface::setOriginGlobal(const LLVector3d &origin_global)
     // Hack!
     if (mWaterObjp.notNull() && mWaterObjp->mDrawable.notNull())
     {
-        const F64 x = origin_global.mdV[VX] + 128.0;
-        const F64 y = origin_global.mdV[VY] + 128.0;
+        const F64 x = origin_global.mdV[VX] + 0.5 * mMetersPerEdge;
+        const F64 y = origin_global.mdV[VY] + 0.5 * mMetersPerEdge;
         const F64 z = mWaterObjp->getPositionGlobal().mdV[VZ];
 
         LLVector3d water_origin_global(x, y, z);
@@ -712,7 +714,7 @@ void LLSurface::decompressDCTPatch(LLBitPack &bitpack, LLGroupHeader *gopp, bool
 
     while (1)
     {
-        if (!decode_patch_header(bitpack, &ph))
+        if (!decode_patch_header(bitpack, &ph, b_large_patch))
         {
             LL_WARNS() << "Received truncated terrain packet - patch header" << LL_ENDL;
             return;
@@ -722,8 +724,8 @@ void LLSurface::decompressDCTPatch(LLBitPack &bitpack, LLGroupHeader *gopp, bool
             break;
         }
 
-        i = ph.patchids >> 5;
-        j = ph.patchids & 0x1F;
+        i = b_large_patch ? ph.patchids >> 16 : ph.patchids >> 5;
+        j = b_large_patch ? ph.patchids & 0xFFFF : ph.patchids & 0x1F;
 
         if ((i >= mPatchesPerEdge) || (j >= mPatchesPerEdge))
         {

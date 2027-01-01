@@ -59,6 +59,7 @@
 // [RLVa:KB] - Checked: 2013-05-08 (RLVa-1.4.9)
 #include "rlvactions.h"
 #include "rlvcommon.h"
+#include "slaosets.h"
 // [/RLVa:KB]
 
 class LLInventoryFavoritesItemsPanel;
@@ -1948,6 +1949,11 @@ void LLInventoryPanel::purgeSelectedItems()
         selected_items.push_back(item_id);
     }
     args["COUNT"] = static_cast<S32>(count);
+    // An AO set holds only links: asked even where the usual question is turned off.
+    if (SLAOSets::askBeforeDeleting(selected_items, boost::bind(callbackPurgeSelectedItems, _1, _2, selected_items, getHandle())))
+    {
+        return;
+    }
     LLNotificationsUtil::add("PurgeSelectedItems", args, LLSD(), boost::bind(callbackPurgeSelectedItems, _1, _2, selected_items, getHandle()));
 }
 

@@ -73,6 +73,7 @@ Slot sSlots[BAKED_NUM_INDICES];
 U32 sGeneration = 0;
 bool sPending = false;
 bool sIdleAdded = false;
+bool sRequested = false;        // requestBake() was called; the idle step starts it
 U32 sSerial = 0;
 LLFrameTimer sTimer;
 bool sSendPending = false;      // appearance message waiting for the outfit to load
@@ -276,8 +277,16 @@ void uploadImage(ReadyImage& img)
                        << raw->getHeight() << ", " << j2c->getDataSize() << " bytes)" << LL_ENDL;
 }
 
+void startBake();
+
 void idle(void*)
 {
+    if (sRequested && JVLocalBake::active())
+    {
+        sRequested = false;
+        startBake();
+    }
+
     if (sSendPending && isAgentAvatarValid() && gAgentWearables.areWearablesLoaded()
         && sSendTimer.getElapsedTimeF32() > 2.f)
     {
@@ -301,23 +310,9 @@ void idle(void*)
         finishIfComplete();
     }
 }
-} // namespace
 
-bool JVLocalBake::active()
+void startBake()
 {
-    LLViewerRegion* region = gAgent.getRegion();
-    return region && isAgentAvatarValid() && region->getCentralBakeVersion() == 0
-        && !region->getCapability("UploadBakedTexture").empty();
-}
-
-void JVLocalBake::requestBake()
-{
-    if (!active()) return;
-    if (!sIdleAdded)
-    {
-        gIdleCallbacks.addFunction(idle, nullptr);
-        sIdleAdded = true;
-    }
     // Your own avatar: show the locally drawn composites (as pre-server-baking
     // viewers always did). The grid makes bakes for everyone else but does not send
     // the new ones back to you, so without this you kept the bakes from login.
@@ -353,6 +348,28 @@ void JVLocalBake::requestBake()
     }
     LL_INFOS("Avatar") << "Local bake: baking " << wanted << " of " << count << " bakes (round " << sGeneration << ")" << LL_ENDL;
     if (!wanted) sPending = false;
+}
+} // namespace
+
+bool JVLocalBake::active()
+{
+    LLViewerRegion* region = gAgent.getRegion();
+    return region && isAgentAvatarValid() && region->getCentralBakeVersion() == 0
+        && !region->getCapability("UploadBakedTexture").empty();
+}
+
+void JVLocalBake::requestBake()
+{
+    if (!active()) return;
+    if (!sIdleAdded)
+    {
+        gIdleCallbacks.addFunction(idle, nullptr);
+        sIdleAdded = true;
+    }
+    // Often called from a coroutine, which can run while the main loop is paused halfway
+    // through drawing a frame. Starting a bake there re-enters the renderer (a freeze on
+    // 2026-12-27), so the idle step, between frames, does it.
+    sRequested = true;
 }
 
 void JVLocalBake::onCompositeFinal(LLViewerTexLayerSetBuffer* buffer, const LLViewerTexLayerSet* layer_set)

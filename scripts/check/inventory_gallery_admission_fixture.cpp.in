@@ -31,6 +31,12 @@ public:
     explicit LLBoostFuncInventoryCallback(const inventory_func_type& callback) : mCallback(callback) {}
     void fire(const LLUUID& id) override { mCallback(id); }
 };
+struct SLAOSets
+{
+    static inline bool used = false; static inline std::function<void(const LLSD&, const LLSD&)> answer;
+    static bool askBeforeDeleting(const std::vector<LLUUID>&, std::function<void(const LLSD&, const LLSD&)> fn)
+    { if (used) answer = std::move(fn); return used; }
+};
 struct LLInventoryGalleryContextMenu
 {
     std::vector<LLUUID> mUUIDs;
@@ -70,6 +76,7 @@ int main()
     assert(accepted.size() == 1 && accepted[0].size() == 2 && selectionChanges == 0);
     reset(); LLInventoryGalleryContextMenu menu; menu.mUUIDs = {1, 2, 3};
     replies = {Code::Accepted, Code::Busy, Code::AllocationDeferred, Code::Busy};
+    SLAOSets::used = true; menu.purge(); tick(); assert(accepted.empty() && SLAOSets::answer); SLAOSets::used = false; // the AO's question first
     menu.purge(); tick(); tick(); tick(); assert(accepted.size() == 1);
     Source::respond(Source::sources()[0]->token, true); tick(); assert(accepted.size() == 3);
     reset(); replies.assign(100, Code::Busy);

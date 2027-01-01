@@ -235,6 +235,7 @@ struct LLViewerRegionImpl
     U64 mFeatureWorkerSerial = 0;
     U64 mFeatureNextDue = 0;
     unsigned mFeatureStartFailures = 0;
+    unsigned mFeatureReadFailures = 0; // (#1807: whole read budgets spent without an answer)
     bool mFeaturePending = false;
     int mHttpResponderID = 0;
     static LLViewerRegion* seedRegion(U64, U64, U64);

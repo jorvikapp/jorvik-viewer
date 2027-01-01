@@ -1030,6 +1030,9 @@ set(viewer_SOURCE_FILES
     llviewerstats.cpp
     llviewerstatsrecorder.cpp
     llviewertexlayer.cpp
+    jvgridcurrency.cpp
+    jvregionsize.cpp
+    jvshopping.cpp
     jvlocalbake.cpp
     llviewertexteditor.cpp
     llviewertexture.cpp
@@ -2110,6 +2113,10 @@ set(viewer_HEADER_FILES
     llviewerstats.h
     llviewerstatsrecorder.h
     llviewertexlayer.h
+    jvgridcurrency.h
+    jvregionsize.h
+    jvshopping.h
+    jvhoplink.h
     jvhypergrid.h
     jvlocalbake.h
     jvprofilenotes.h

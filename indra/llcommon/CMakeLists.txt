@@ -231,6 +231,7 @@ set(llcommon_HEADER_FILES
     llsimplehash.h
     llsingleton.h
     llstacktrace.h
+    jvcurrency.h
     llstl.h
     llstreamqueue.h
     llstreamtools.h

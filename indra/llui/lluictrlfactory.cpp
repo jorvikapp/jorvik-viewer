@@ -28,6 +28,8 @@
 
 #define LLUICTRLFACTORY_CPP
 #include "lluictrlfactory.h"
+#include "jvcurrency.h"
+#include <set>
 
 #include "llxmlnode.h"
 
@@ -291,6 +293,40 @@ namespace
     }
 }
 
+// The grid's own name for its money in a window's words. Names, settings and callbacks
+// are found by their text and stay as written.
+static void currencyWords(LLXMLNodePtr node)
+{
+    if (JVCurrency::isLinden() || node.isNull())
+    {
+        return;
+    }
+    // A panel's own strings stay as written: LLPanel::getString puts the name in each time.
+    if (node->hasName("panel.string") || node->hasName("floater.string") || node->hasName("string"))
+    {
+        return;
+    }
+    static const std::set<std::string> worded = { "label", "label_selected", "title", "tool_tip", "value" };
+    if (node->getValue().find("L$") != std::string::npos)
+    {
+        node->setValue(JVCurrency::text(node->getValue()));
+    }
+    for (auto& attribute : node->mAttributes)
+    {
+        if (attribute.second->getValue().find("L$") != std::string::npos && worded.count(attribute.first->mString))
+        {
+            attribute.second->setValue(JVCurrency::text(attribute.second->getValue()));
+        }
+    }
+    if (node->mChildren.notNull())
+    {
+        for (auto& child : node->mChildren->map)
+        {
+            currencyWords(child.second);
+        }
+    }
+}
+
 bool LLUICtrlFactory::getLayeredXMLNode(const std::string &xui_filename, LLXMLNodePtr& root,
                                         LLDir::ESkinConstraint constraint)
 {
@@ -312,6 +348,7 @@ bool LLUICtrlFactory::getLayeredXMLNode(const std::string &xui_filename, LLXMLNo
     {
         cache.lru.splice(cache.lru.begin(), cache.lru, found->second);
         root = found->second->second->deepCopy();
+        currencyWords(root);
         return true;
     }
 
@@ -340,6 +377,7 @@ bool LLUICtrlFactory::getLayeredXMLNode(const std::string &xui_filename, LLXMLNo
             cache.lru.pop_back();
         }
     }
+    currencyWords(root); // after the cache: it keeps the words as written
     return true;
 }
 

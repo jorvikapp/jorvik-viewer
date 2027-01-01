@@ -87,6 +87,9 @@ private:
         // handles secondlife://Ahern/123/45/67/
         // Returns true if handled.
 
+    static bool dispatchHop(const LLSLURL& slurl);
+        // asks, then teleports to a place on another grid
+
     static void regionHandleCallback(U64 handle, const LLSLURL& slurl,
         const LLUUID& snapshot_id, bool teleport);
         // Called by LLWorldMap when a location has been resolved to a
@@ -180,6 +183,10 @@ bool LLURLDispatcherImpl::dispatchRegion(const LLSLURL& slurl, const std::string
     {
         return false;
     }
+    if (slurl.isHop())
+    {
+        return dispatchHop(slurl);
+    }
     // Before we're logged in, need to update the startup screen
     // to tell the user where they are going.
     if (LLStartUp::getStartupState() < STATE_LOGIN_CLEANUP)
@@ -214,6 +221,31 @@ void LLURLDispatcherImpl::regionNameCallback(U64 region_handle, const LLSLURL& s
     }
 }
 
+bool LLURLDispatcherImpl::dispatchHop(const LLSLURL& slurl)
+{
+    LLSD args;
+    args["LOCATION"] = slurl.getRegion();
+
+    if (LLStartUp::getStartupState() < STATE_STARTED)
+    {
+        LLStartUp::setPendingHop(slurl.getSLURLString());
+        LLNotificationsUtil::add("HopAfterLogin", args);
+        return true;
+    }
+    if (LLGridManager::getInstance()->isSystemGrid())
+    {
+        LLNotificationsUtil::add("HopNeedsOpenSim", args); // Second Life has no way to other grids
+        return true;
+    }
+
+    // Always asked: any web page can open a link.
+    LLSD payload;
+    payload["region_name"]  = slurl.getRegion();
+    payload["callback_url"] = slurl.getSLURLString();
+    LLNotificationsUtil::add("TeleportViaHop", args, payload);
+    return true;
+}
+
 bool LLURLDispatcherImpl::handleGrid(const LLSLURL& slurl)
 {
     if (LLGridManager::getInstance()->getGrid(slurl.getGrid())
@@ -245,6 +277,20 @@ void LLURLDispatcherImpl::regionHandleCallback(U64 region_handle, const LLSLURL&
     if (!handleGrid(slurl))
     {
         // we can't teleport cross grid at this point
+        return;
+    }
+
+    if (!region_handle)
+    {
+        // OpenSim ends every answer with an empty entry at 0,0 under the name asked for,
+        // so a region that was not found looks like one. The simulator has said so itself.
+        LL_WARNS("SLURL") << "Region not found: " << slurl.getRegion() << LL_ENDL;
+        return;
+    }
+
+    if (teleport && slurl.isHop())
+    {
+        gAgent.teleportInRegion(region_handle, slurl.getPosition());
         return;
     }
 
@@ -388,6 +434,7 @@ public:
 };
 LLTeleportHandler gTeleportHandler;
 static LLNotificationFunctorRegistration open_landmark_callback_reg("TeleportViaSLAPP", LLTeleportHandler::teleport_via_slapp_callback);
+static LLNotificationFunctorRegistration hop_callback_reg("TeleportViaHop", LLTeleportHandler::teleport_via_slapp_callback);
 
 
 

@@ -216,7 +216,7 @@ LLViewerTexture* LLMinimapTerrain::getTexture(LLViewerTexture*& water)
     }
 
     static LLCachedControl<bool> use_map_tile(gSavedSettings, "SLMiniMapUseMapTile", false);
-    if (use_map_tile)
+    if (use_map_tile && mSurfacep->getMetersPerEdge() <= 256.f)   // (a tile is one 256 m square)
     {
         // Slipstream #436: getSTexture boosts the tile and retries a failed fetch.
         LLViewerTexture* tile = mSurfacep->getSTexture();
@@ -296,7 +296,7 @@ void LLMinimapTerrain::shadeOcol()
 {
     mOcolDirty = false;
     const S32 N = LAND_SIZE, M = OCOL_MARGIN, W = N + 2 * M;
-    const F32 mpp = 256.f * mSurfacep->getMetersPerGrid() / (F32)N;   // metres per pixel (1)
+    const F32 mpp = mSurfacep->getMetersPerEdge() / (F32)N;   // metres per pixel (1; more for a large region)
 
     // heights on a 1 px grid with the margin; a neighbour not loaded repeats the edge
     std::vector<F32> hm((size_t)W * W);
@@ -767,7 +767,7 @@ void LLMinimapTerrain::paintWater(F32 x, F32 y, F32 width)
     const S32 tex_stride = tex_width * tex_comps;
     U8 *rawp = mWaterRawp->getData();
 
-    F32 scale = 256.f * mSurfacep->getMetersPerGrid() / (F32)tex_width;
+    F32 scale = mSurfacep->getMetersPerEdge() / (F32)tex_width;
     F32 scale_inv = 1.f / scale;
 
     S32 x_begin, y_begin, x_end, y_end;

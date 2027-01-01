@@ -35,6 +35,7 @@
 #include "llversioninfo.h"
 
 #include "llcurrencyuimanager.h"
+#include "jvgridcurrency.h"
 
 // viewer includes
 #include "llagent.h"
@@ -282,11 +283,8 @@ void LLCurrencyUIManager::Impl::finishCurrencyBuy()
 void LLCurrencyUIManager::Impl::startTransaction(TransactionType type,
         const char* method, const LLSD& params)
 {
-    static std::string transactionURI;
-    if (transactionURI.empty())
-    {
-        transactionURI = LLGridManager::getInstance()->getHelperURI() + "currency.php";
-    }
+    // asked each time: on another grid the money is bought there
+    const std::string transactionURI = JVGridCurrency::helperURI() + "currency.php";
 
     delete mTransaction;
 

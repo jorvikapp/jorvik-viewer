@@ -29,6 +29,7 @@
 #include "llstatusbar.h"
 
 // viewer includes
+#include "jvcurrency.h"
 #include "llagent.h"
 #include "llagentcamera.h"
 #include "llbutton.h"
@@ -920,6 +921,18 @@ void LLStatusBar::updateBalancePanelPosition()
     LLRect balance_bg_rect = balance_bg_view->getRect();
     balance_bg_rect.mLeft = balance_bg_rect.mRight - (buy_rect.getWidth() + shop_rect.getWidth() + balance_rect.getWidth() + HPAD);
     balance_bg_view->setShape(balance_bg_rect);
+}
+
+void LLStatusBar::renameCurrency(const std::string& from, const std::string& to)
+{
+    LLButton* buy = getChild<LLButton>("buyL");
+    buy->setLabel(LLStringExplicit(JVCurrency::renamed(buy->getLabelUnselected(), from, to)));
+    buy->setToolTip(LLStringExplicit(JVCurrency::renamed(buy->getToolTip(), from, to)));
+
+    // Its [AMT] is put back first, so setBalance can still fill it in
+    mBoxBalance->setToolTipArg(LLStringExplicit("[AMT]"), LLStringExplicit("[AMT]"));
+    mBoxBalance->setToolTip(LLStringExplicit(JVCurrency::renamed(mBoxBalance->getToolTip(), from, to)));
+    setBalance(mBalance);
 }
 
 void LLStatusBar::setBalanceVisible(bool visible)

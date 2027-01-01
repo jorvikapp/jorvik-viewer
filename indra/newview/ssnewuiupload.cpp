@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "ssnewuiwindow.h"
+#include "jvcurrency.h"
 #include "ssnewuiwindowkinds.h"
 #include "ssnewuiconfirm.h"
 #include "llnotificationsutil.h"
@@ -106,7 +107,7 @@ std::string extensionOf(const std::string& file)
     LLStringUtil::toLower(ext);
     return ext;
 }
-std::string fee(int lindens) { return lindens > 0 ? "L$" + ssupload::thousands(lindens) : word("NewUIUploadFree"); }
+std::string fee(int lindens) { return lindens > 0 ? JVCurrency::prefix() + ssupload::thousands(lindens) : word("NewUIUploadFree"); }
 
 // Files the classic row sent to their classic uploader, not taken back yet (ssNewUIUploadOpensClassic).
 std::vector<std::string> gClassicFiles;

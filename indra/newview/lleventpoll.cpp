@@ -26,6 +26,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "lleventpoll.h"
+#include "jvregionsize.h"
 #include "llnetworkmetrics.h"
 #include "llappviewer.h"
 #include "llsdserialize.h"
@@ -259,6 +260,7 @@ namespace Details
 
         // From this boundary on, allocation failure can follow partial effects.
         // dispatchCapability marks that outcome failed; it must never replay.
+        JVRegionSize::noteEvent(msg_name, message["body"]);
         LLMessageSystem::dispatch(msg_name, message, response);
         if (response->mCode == 503 && response->mMessage == "Transport peer admission full") return CapabilityDispatch::Retry;
         if (response->mCode == 503 && response->mMessage == "Messaging unavailable") return CapabilityDispatch::Failed;

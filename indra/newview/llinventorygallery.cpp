@@ -3421,6 +3421,9 @@ bool dragItemIntoFolder(LLUUID folder_id, LLInventoryItem* inv_item, bool drop, 
 
         if (accept && drop)
         {
+            // Asked before the move: afterwards a link is no longer in the current outfit
+            const bool switch_off_gesture = move_is_into_trash && LLGestureMgr::instance().trashingDeactivates(inv_item);
+
             // Dropping in or out of marketplace needs (sometimes) confirmation
             if (user_confirm && (move_is_from_marketplacelistings || move_is_into_marketplacelistings))
             {
@@ -3475,8 +3478,7 @@ bool dragItemIntoFolder(LLUUID folder_id, LLInventoryItem* inv_item, bool drop, 
                 gInventory.changeItemParent((LLViewerInventoryItem*)inv_item, folder_id, move_is_into_trash);
             }
 
-            if (inv_item->getType() == LLAssetType::AT_GESTURE
-                && LLGestureMgr::instance().isGestureActive(inv_item->getUUID()) && move_is_into_trash)
+            if (switch_off_gesture)
             {
                 LLGestureMgr::instance().deactivateGesture(inv_item->getUUID());
             }
@@ -3948,8 +3950,7 @@ bool dragCategoryIntoFolder(LLUUID dest_id, LLInventoryCategory* inv_cat,
                 for (S32 i=0; i < descendent_items.size(); i++)
                 {
                     LLInventoryItem* item = descendent_items[i];
-                    if (item->getType() == LLAssetType::AT_GESTURE
-                        && LLGestureMgr::instance().isGestureActive(item->getUUID()))
+                    if (LLGestureMgr::instance().trashingDeactivates(item))
                     {
                         LLGestureMgr::instance().deactivateGesture(item->getUUID());
                     }

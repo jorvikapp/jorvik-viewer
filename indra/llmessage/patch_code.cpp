@@ -235,7 +235,7 @@ bool    decode_patch_group_header(LLBitPack &bitpack, LLGroupHeader *gopp)
     return true;
 }
 
-bool    decode_patch_header(LLBitPack &bitpack, LLPatchHeader *ph)
+bool    decode_patch_header(LLBitPack &bitpack, LLPatchHeader *ph, bool large_region)
 {
     U8 retvalu8;
 
@@ -274,15 +274,25 @@ bool    decode_patch_header(LLBitPack &bitpack, LLPatchHeader *ph)
 #endif
     ph->range = retvalu16;
 
-    retvalu16 = 0;
+    if (large_region)
+    {
+        // OpenSim's regions larger than 256 m: 16 bits each for x and y, low byte first
+        U8 ids[4] = { 0, 0, 0, 0 };
+        bitpack.bitUnpack(ids, 32);
+        ph->patchids = (U32)ids[0] | ((U32)ids[1] << 8) | ((U32)ids[2] << 16) | ((U32)ids[3] << 24);
+    }
+    else
+    {
+        retvalu16 = 0;
 #ifdef LL_BIG_ENDIAN
-    ret = (U8 *)&retvalu16;
-    bitpack.bitUnpack(&(ret[1]), 8);
-    bitpack.bitUnpack(&(ret[0]), 2);
+        ret = (U8 *)&retvalu16;
+        bitpack.bitUnpack(&(ret[1]), 8);
+        bitpack.bitUnpack(&(ret[0]), 2);
 #else
-    bitpack.bitUnpack((U8 *)&retvalu16, 10);
+        bitpack.bitUnpack((U8 *)&retvalu16, 10);
 #endif
-    ph->patchids = retvalu16;
+        ph->patchids = retvalu16;
+    }
 
     gWordBits = (ph->quant_wbits & 0xf) + 2;
     return !bitpack.hasOverrun();

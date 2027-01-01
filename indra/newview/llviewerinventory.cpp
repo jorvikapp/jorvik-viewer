@@ -2543,7 +2543,7 @@ bool inventory_operation_admitted(const LLAdmission& result, const char* file, i
         }
     }
     catch (const std::bad_alloc&) {}
-    if (!gDisconnected)
+    if (!gDisconnected && !LLApp::isExiting()) // on the way out nobody can read it
     {
         try
         {
@@ -3096,7 +3096,7 @@ LLAdmission purge_descendents_of(const LLUUID& id, LLPointer<LLInventoryCallback
     if (cat.notNull())
     {
 
-        if (AISAPI::isAvailable())
+        // Without AIS (OpenSim), PurgeDescendents sends the older message instead.
         {
             if (cat->getVersion() == LLViewerInventoryCategory::VERSION_UNKNOWN)
             {
@@ -3156,10 +3156,6 @@ LLAdmission purge_descendents_of(const LLUUID& id, LLPointer<LLInventoryCallback
 
             });
             return admission;
-        }
-        else
-        {
-            LL_WARNS(LOG_INV) << "Tried to use inventory without AIS API" << LL_ENDL;
         }
     }
     return LLAdmission::refused(LLAdmission::Code::Unavailable);

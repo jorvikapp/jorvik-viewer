@@ -27,6 +27,7 @@
 #include "linden_common.h"
 
 #include "lltrans.h"
+#include "jvcurrency.h"
 
 #include "llxuiparser.h"
 #include "llsd.h"
@@ -149,7 +150,7 @@ std::string LLTrans::getString(std::string_view xml_desc, const LLStringUtil::fo
     template_map_t::iterator iter = sStringTemplates.find(xml_desc);
     if (iter != sStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         if (text.find('[') != std::string::npos) // no [KEY] tokens: nothing to substitute
         {
             LLStringUtil::format_map_t args = sDefaultArgs;
@@ -172,7 +173,7 @@ std::string LLTrans::getDefString(std::string_view xml_desc, const LLStringUtil:
     template_map_t::iterator iter = sDefaultStringTemplates.find(xml_desc);
     if (iter != sDefaultStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         if (text.find('[') != std::string::npos) // no [KEY] tokens: nothing to substitute
         {
             LLStringUtil::format_map_t args = sDefaultArgs;
@@ -204,7 +205,7 @@ std::string LLTrans::getString(std::string_view xml_desc, const LLSD& msg_args, 
     template_map_t::iterator iter = sStringTemplates.find(xml_desc);
     if (iter != sStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         LLStringUtil::format(text, msg_args);
         return text;
     }
@@ -221,7 +222,7 @@ std::string LLTrans::getDefString(std::string_view xml_desc, const LLSD& msg_arg
     template_map_t::iterator iter = sDefaultStringTemplates.find(xml_desc);
     if (iter != sDefaultStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         LLStringUtil::format(text, msg_args);
         return text;
     }
@@ -240,7 +241,7 @@ bool LLTrans::findString(std::string& result, std::string_view xml_desc, const L
     template_map_t::iterator iter = sStringTemplates.find(xml_desc);
     if (iter != sStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         if (text.find('[') != std::string::npos) // no [KEY] tokens: nothing to substitute
         {
             LLStringUtil::format_map_t args = sDefaultArgs;
@@ -282,7 +283,7 @@ bool LLTrans::findString(std::string& result, std::string_view xml_desc, const L
     template_map_t::iterator iter = sStringTemplates.find(xml_desc);
     if (iter != sStringTemplates.end())
     {
-        std::string text = iter->second.mText;
+        std::string text = JVCurrency::text(iter->second.mText);
         LLStringUtil::format(text, msg_args);
         result = text;
         return true;

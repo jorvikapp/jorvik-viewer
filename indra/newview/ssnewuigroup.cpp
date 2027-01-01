@@ -1088,7 +1088,7 @@ private:
         if (!admission.accepted())
         {
             mExpLoading = false;
-            llExperienceReadNotice();
+            llExperienceRefusedNotice(admission, "Group experiences"); // (quiet where the grid has none: OpenSim)
         }
     }
     void syncExperiences()

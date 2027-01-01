@@ -36,6 +36,8 @@
 #include "lltoastnotifypanel.h"
 #include "lltoastpanel.h"
 #include "lltoastscriptquestion.h"
+#include "llviewerobjectlist.h"
+#include "llvoavatarself.h"
 
 #include <boost/algorithm/string.hpp>
 
@@ -47,6 +49,28 @@ const S32 LLToastPanel::MAX_TEXT_LENGTH = 512 + 20 + DB_FIRST_NAME_BUF_SIZE + DB
 LLToastPanel::LLToastPanel(const LLNotificationPtr& notification)
 {
     mNotification = notification;
+}
+
+//static
+bool LLToastPanel::isNotificationContentTrusted(const LLNotificationPtr& notification)
+{
+    if (!notification)
+    {
+        return false;
+    }
+    const std::string name = notification->getName();
+    if (name == "LoadWebPage")
+    {
+        return false;
+    }
+    // A script wrote this text (llDialog, llTextBox): its links are as untrusted as chat's,
+    // unless the object is worn by our own avatar (secondlife/viewer #6731).
+    if (name == "ScriptDialog" || name == "ScriptDialogGroup")
+    {
+        LLViewerObject* objectp = gObjectList.findObject(notification->getPayload()["object_id"].asUUID());
+        return objectp && isAgentAvatarValid() && objectp->getAvatarAncestor() == gAgentAvatarp;
+    }
+    return true;
 }
 
 LLToastPanel::~LLToastPanel()

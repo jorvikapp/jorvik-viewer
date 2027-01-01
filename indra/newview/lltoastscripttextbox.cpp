@@ -42,7 +42,10 @@ LLToastScriptTextbox::LLToastScriptTextbox(const LLNotificationPtr& notification
 {
     buildFromFile( "panel_notify_textbox.xml");
 
+    const bool is_content_trusted = isNotificationContentTrusted(notification);
+
     mInfoText = getChild<LLTextEditor>("text_editor_box");
+    mInfoText->setContentTrusted(is_content_trusted);
     mInfoText->setMaxTextLength(LLToastPanel::MAX_TEXT_LENGTH);
     mInfoText->setValue(notification->getMessage());
 
@@ -55,6 +58,7 @@ LLToastScriptTextbox::LLToastScriptTextbox(const LLNotificationPtr& notification
 
     LLViewerTextEditor* pMessageText = getChild<LLViewerTextEditor>("message");
     pMessageText->clear();
+    pMessageText->setContentTrusted(is_content_trusted);
 
     LLStyle::Params style;
     style.font = pMessageText->getFont();

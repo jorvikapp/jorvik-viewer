@@ -26,6 +26,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llpanelgroupcreate.h"
+#include "jvcurrency.h"
 
 // UI includes
 #include "llbutton.h"
@@ -166,7 +167,7 @@ void LLPanelGroupCreate::addMembershipRow(const std::string &name)
         }
         item_params.columns.add(cell_params);
         cell_params.column = "clmn_price";
-        cell_params.value = llformat("L$ %d",LLAgentBenefitsMgr::get(name).getCreateGroupCost());
+        cell_params.value = JVCurrency::symbol() + llformat(" %d",LLAgentBenefitsMgr::get(name).getCreateGroupCost());
         item_params.columns.add(cell_params);
         mMembershipList->addRow(item_params);
     }

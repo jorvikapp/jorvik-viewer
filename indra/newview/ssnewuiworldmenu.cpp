@@ -1,6 +1,7 @@
 // #703 The world menu (decision 14, board 14; see ssnewuiworldmenu.h).
 #include "llviewerprecompiledheaders.h"
 #include "ssnewuiworldmenu.h"
+#include "jvcurrency.h"
 #include "ssuploadmaterialrecord.h"
 
 #include "llagent.h"
@@ -255,7 +256,7 @@ void explain(State* s, std::vector<ssworld::Entry>& all, LLViewerObject* object)
                                                           !LLViewerParcelMgr::getInstance()->allowAgentBuild(parcel))
             build->reason = parcel->getAllowGroupModify() ? "Only the owner\xE2\x80\x99s group may build here" : "Building is not allowed here";
         if (ssworld::Entry* buy = entry(all, "Land Buy"); buy && parcel && parcel->getForSale() && parcel->getSalePrice() > 0)
-            buy->labelNow = "Buy this land (L$" + LLResMgr::getInstance()->getMonetaryString(parcel->getSalePrice()) + ")...";
+            buy->labelNow = "Buy this land (" + JVCurrency::prefix() + LLResMgr::getInstance()->getMonetaryString(parcel->getSalePrice()) + ")...";
     }
     // Touch and Pay apply where the object has a touch or a pay script: off there (RLVa), greyed, not absent
     LLViewerObject* root = object ? object->getRootEdit() : nullptr;

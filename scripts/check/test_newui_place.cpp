@@ -286,7 +286,9 @@ void slurls()
                s.x == 10.f && s.z == 30.f,
            "slurl: maps URL, %20, query dropped");
     expect(ssplace::parseSlurl("secondlife:///app/teleport/Mossbank/1/2/3", s) && s.region == "Mossbank" && s.y == 2.f, "slurl: app/teleport");
-    expect(ssplace::parseSlurl("hop://grid.example:8002/Moss/5/6/7", s) && s.region == "Moss" && s.x == 5.f, "slurl: hop://");
+    expect(ssplace::parseSlurl("hop://grid.example:8002/Moss/5/6/7", s) && s.region == "grid.example:8002:Moss" && s.x == 5.f &&
+               s.hop == "hop://grid.example:8002/Moss/5/6/7",
+           "slurl: hop:// keeps the grid");
     expect(ssplace::parseSlurl("SECONDLIFE://Mossbank", s) && s.region == "Mossbank" && !s.hasPos, "slurl: region only, any case");
     expect(ssplace::slurlLabel(s, "Here") == "Go to Mossbank", "slurl: label without coordinates");
     expect(ssplace::parseSlurl("128/96/24", s) && s.here && s.region.empty() && s.x == 128.f, "slurl: plain x/y/z is here");

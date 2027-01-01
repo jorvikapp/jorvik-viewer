@@ -58,6 +58,9 @@ public:
      */
     static LLToastPanel* buidPanelFromNotification(
             const LLNotificationPtr& notification);
+
+    // Whether links in the notification's text may act without the untrusted-link checks.
+    static bool isNotificationContentTrusted(const LLNotificationPtr& notification);
 protected:
     LLNotificationPtr mNotification;
     void snapToMessageHeight(LLTextBase* message, S32 maxLineCount);

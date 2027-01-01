@@ -620,7 +620,7 @@ bool LLToolBarView::updateForDraw(LLRect (&toolbar_rects)[LLToolBarEnums::TOOLBA
     // <GMDX> an inventory drag shows an empty toolbar (to pin onto) only while the cursor is near that
     // toolbar's edge of the screen: shown, it shrinks the floater area and lies over floaters there
     // (isPinDrag is false while CombatFX is off)
-    const bool pin_drag = GMDXToolbarPins::isPinDrag();
+    const bool pin_drag = !LLToolBar::isLocked() && GMDXToolbarPins::isPinDrag();
     S32 mouse_x = 0, mouse_y = 0;
     if (pin_drag)
     {
@@ -655,7 +655,7 @@ void LLToolBarView::draw()
 {
     LLRect toolbar_rects[LLToolBarEnums::TOOLBAR_COUNT];
     updateForDraw(toolbar_rects);
-    const bool pin_drag = GMDXToolbarPins::isPinDrag();
+    const bool pin_drag = !LLToolBar::isLocked() && GMDXToolbarPins::isPinDrag();
     if (isToolDragged())
     {
         static const LLUIColor drop_color = LLUIColorTable::instance().getColor( "ToolbarDropZoneColor" );

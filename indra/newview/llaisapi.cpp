@@ -27,6 +27,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llaisapi.h"
+#include "jvhypergrid.h"
 #include "llsafeurldisplay.h"
 #include "lladmissionutil.h"
 
@@ -573,6 +574,12 @@ LLAdmission AISAPI::PurgeDescendents(const LLUUID &categoryId, const completion_
     {
         if (legacy_inventory_only())
         {
+            // Away from home the grid cannot touch this folder, and there is no answer to tell us so.
+            const LLViewerInventoryCategory* category = gInventory.getCategory(categoryId);
+            if (!category || JVHypergrid::isUnavailable(category->getName()))
+            {
+                return LLAdmission::refused(LLAdmission::Code::Unavailable);
+            }
             LLMessageSystem* msg = gMessageSystem;
             msg->newMessageFast(_PREHASH_PurgeInventoryDescendents);
             legacy_agent_block(msg);

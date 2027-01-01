@@ -9926,14 +9926,23 @@ private:
     // Material ids whose instance count changed in the last updateMaterialRefs (the
     // non-scan passes refresh only these liveness entries).
     std::vector<uint32_t> mMatRefTouched;
+    // Material ids an instance row moved ONTO in the last updateMaterialRefs (not a recount).
+    // The resolver resolves every one of them that is not already resolved in the same pass
+    // (GAINED MATERIALS, uploadRealMaterialTextures): a face never draws a material whose
+    // resident textures were never bound. Taken from the rows themselves, never from the
+    // cached liveness verdict (a recycle clears that cache, and a stale verdict hid a gain).
+    std::vector<uint32_t> mMatRefGained;
+    // ... gained ids past the per-pass cap: first in line next pass.
+    std::vector<uint32_t> mMatGainLeft;
     // WHITE-BASE DIAG (a drawn face whose base colour is unresolved shades the bare
     // factor = white): counts since the last VKTexUpload summary line.
     struct WhiteBaseStats
     {
         uint32_t white_live = 0;      // live material resolves left without a base map
         uint32_t regress = 0;         //   ...of which had one resolved before
-        uint32_t revived = 0;         // dead -> live (an instance moved onto it)
-        uint32_t revived_cleared = 0; //   ...whose resolution had been cleared (was white before this fix)
+        uint32_t revived = 0;         // gained (an instance moved onto it) and live
+        uint32_t revived_cleared = 0; //   ...not resolved (cleared, recycled or never resolved): resolved now
+        uint32_t gained_unresolved = 0; //   ...whose named base map still got no slot (should stay 0)
         uint32_t clear_avoided = 0;   // non-live clears refused: an instance still uses it
         uint32_t flips = 0;           // instance rows that switched material id
     } mWbStats;
@@ -10359,6 +10368,7 @@ private:
     void commitAcceptedTexStages();
     void retireTexStageSlot(uint32_t slot);
     void discardTexStageCandidate(TexStageTicket& ticket);
+    void dropCompactTicket(TexStageTicket& ticket);
     bool texStageSourceCurrent(const TexStageTicket& ticket) const;
 
     // ---- INCREMENTAL RESIDENCY SCAN ----

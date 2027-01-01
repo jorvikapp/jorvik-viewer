@@ -4491,6 +4491,7 @@ bool LLCleanRendererVK::updateMaterialRefs(uint32_t n_mat, uint32_t n_trec, bool
     const uint32_t n_inst = (uint32_t)(mCpuInstances.size() / sizeof(Instance));
     const Instance* inst = reinterpret_cast<const Instance*>(mCpuInstances.data());
     mMatRefTouched.clear();
+    mMatRefGained.clear();
     // A shrunk material / terrain table (store reset) invalidates every count.
     if (n_mat < mMatRef.size() || n_trec < mTrecRef.size()) mMatRefFull = true;
     const bool recount = mMatRefFull;
@@ -4567,7 +4568,11 @@ bool LLCleanRendererVK::updateMaterialRefs(uint32_t n_mat, uint32_t n_trec, bool
         if (!recount)
         {
             if (old.mat != 0xFFFFFFFFu) mMatRefTouched.push_back(old.mat);
-            if (cur.mat != 0xFFFFFFFFu && cur.mat != old.mat) mMatRefTouched.push_back(cur.mat);
+            if (cur.mat != 0xFFFFFFFFu && cur.mat != old.mat)
+            {
+                mMatRefTouched.push_back(cur.mat);
+                mMatRefGained.push_back(cur.mat);
+            }
         }
         drop(old);
         if (cur.mat != 0xFFFFFFFFu)
@@ -5393,6 +5398,19 @@ void LLCleanRendererVK::discardTexStageCandidate(TexStageTicket& ticket)
     ticket.candidate = GpuImage{};
 }
 
+// A queued pool move that cannot happen: the image stays where it is, and the rest of its source
+// block's moves are pointless (the block cannot empty), so they are dropped as they come up.
+void LLCleanRendererVK::dropCompactTicket(TexStageTicket& ticket)
+{
+    for (TexEvac& e : mCompactEvac)
+        if (e.block == ticket.gpuCompactBlock) e.failed = e.noroom = true;
+    LLVKHitch::count("vk_texCompactNoRoom", 1);
+    discardTexStageCandidate(ticket);
+    if (ticket.life == TexStageTicket::Life::Quarantine) return;
+    releaseTexStageRetire(ticket);
+    ticket = TexStageTicket{};
+}
+
 bool LLCleanRendererVK::ensureTexStageViews(TexStageTicket& ticket, const SharedTex& current)
 {
     const uint8_t mask = (current.slot[0] ? 1u : 0u) | (current.slot[1] ? 2u : 0u);
@@ -5564,7 +5582,12 @@ void LLCleanRendererVK::recordReadyTexStages(VkCommandBuffer cmd, uint32_t slot)
                 continue;
             }
             SharedTex& current = shared->second;
-            if (texOomBlocked(ticket.key)) continue;
+            if (texOomBlocked(ticket.key))
+            {
+                // (a pool move is optional: it must not hold the texture's only ticket meanwhile)
+                if (ticket.gpuOp == TexStageTicket::GpuOp::Compact) dropCompactTicket(ticket);
+                continue;
+            }
             const bool trialOnly = ticket.gpuOp == TexStageTicket::GpuOp::Trial;
             const VkFormat candidateFormat = ticket.destinationFormat;
             const VkDeviceSize opBytes = texChainBytesFmt(ticket.width, ticket.height,
@@ -5597,7 +5620,15 @@ void LLCleanRendererVK::recordReadyTexStages(VkCommandBuffer cmd, uint32_t slot)
             ticket.candidate = mCtx->createImage2D(ticket.width, ticket.height, candidateFormat,
                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                 VK_IMAGE_ASPECT_COLOR_BIT, ticket.levels, texAltFormat(candidateFormat));
-                if (!ticket.candidate.image) { ++mTexStageInterval.refuseAllocation; texOomNote(ticket.key); continue; }
+                if (!ticket.candidate.image)
+                {
+                    // POOL MOVE WITHOUT ROOM: TexCompactScope only offers space in blocks that
+                    // already hold images, so "no" means the pool is packed -- not that video
+                    // memory ran out. Counting it as a failed upload put the texture in the
+                    // out-of-memory cooldown and the ticket was retried for good.
+                    if (ticket.gpuOp == TexStageTicket::GpuOp::Compact) { dropCompactTicket(ticket); continue; }
+                    ++mTexStageInterval.refuseAllocation; texOomNote(ticket.key); continue;
+                }
                 if (ticket.candidate.view)
                 {
                     mCtx->destroyView(ticket.candidate.view);
@@ -8126,10 +8157,17 @@ uint32_t LLCleanRendererVK::uploadRealMaterialTextures(bool full)
         wake_left = !mWakeMats.empty();
         LLVKHitch::count("vk_texMatsWoken", (unsigned)n_wake);
     }
-    // REVIVED MATERIALS (dead -> live this pass: an instance moved onto a material whose
-    // last user had left): resolve NOW, in full and lap passes alike. A resident texture
-    // comes straight back from mVkTexIndex, so the face never spends a frame on the bare
-    // (white) factor. Capped per pass; the rest wait in the unsettled walk.
+    // GAINED MATERIALS (an instance row moved onto the material this pass: a new face, a
+    // changed face, or a material whose last user had left): resolve NOW, in full and lap
+    // passes alike, unless it is already resolved. A resident texture comes straight back
+    // from mVkTexIndex, so the face never spends a frame on the bare (white) factor.
+    // The candidates are the rows' own moves (mMatRefGained), NOT a "dead -> live" change of
+    // the cached liveness verdict: a recycled id in the same pass clears that cache (no
+    // verdict to compare: every gain of the pass was skipped), and a material already cleared
+    // as dead whose cached verdict was not 0 was skipped too -- either way the face shaded
+    // white until the budgeted unsettled walk (full passes only, every 4th try) came round,
+    // seconds under material churn (a script animating glow). Capped per pass; the rest
+    // force the next pass to be a full one (revive_left).
     bool revive_left = false;
     {
         constexpr uint32_t kReviveCap = 256u;
@@ -8137,10 +8175,19 @@ uint32_t LLCleanRendererVK::uploadRealMaterialTextures(bool full)
         const GpuBuffer& rb = mTexDemandRb[mTexDemandFrame % 3u];
         const uint32_t* dem = rb.mapped ? reinterpret_cast<const uint32_t*>(rb.mapped) : nullptr;
         const uint32_t n_dem = dem ? std::min<uint32_t>(mTexDemandCap, (uint32_t)mat_demand.size()) : 0u;
-        for (const auto& pr : live_prev)
+        mMatRefGained.insert(mMatRefGained.end(), mMatGainLeft.begin(), mMatGainLeft.end());
+        mMatGainLeft.clear();
+        std::sort(mMatRefGained.begin(), mMatRefGained.end());
+        mMatRefGained.erase(std::unique(mMatRefGained.begin(), mMatRefGained.end()), mMatRefGained.end());
+        for (const uint32_t i : mMatRefGained)
         {
-            const uint32_t i = pr.first;
-            if (pr.second != 0 || i >= prev_n || i >= live_mat.size() || !live_mat[i]) continue;
+            // (new ids [prev_n, mat_n) resolved above; a row may have left again this pass)
+            if (i >= prev_n || i >= mat_n || i >= mMatRes.size() || i >= live_mat.size()) continue;
+            if (!live_mat[i])
+            {
+                if (i >= mMatRef.size() || !mMatRef[i]) continue;
+                live_mat[i] = (i < mMatPrioRef.size() && mMatPrioRef[i]) ? 2 : 1;   // (a row draws it)
+            }
             ++mWbStats.revived;
             const MatRes& r = mMatRes[i];
             const bool cleared = r.flags == 0u && (r.h[0] | r.h[1] | r.h[2] | r.h[3]) == 0u;
@@ -8151,14 +8198,25 @@ uint32_t LLCleanRendererVK::uploadRealMaterialTextures(bool full)
                 mat_seen[i] = (live_mat[i] >= 2 || (mats[i].flags & 32u) || texDemandSeen(dem, i)) ? 1 : 0;
             if (i < mat_atlas.size())    // #1799
                 mat_atlas[i] = texDemandAtlas(dem, i) ? 1 : 0;
+            // (a dead material is unsettled at every scan, so settled + handles = resolved)
             if (i < mMatSettled.size() && mMatSettled[i] && !cleared) continue;   // still resolved
-            if (n_rev >= kReviveCap) { markUnsettled(i); revive_left = true; continue; }
+            if (n_rev >= kReviveCap) { mMatGainLeft.push_back(i); revive_left = true; continue; }
             ++n_rev;
             resolve_mat(i);
-            if (!cleared || !((mMatRes[i].flags & 1u) || mMatRes[i].base_pending)) continue;   // (no base map)
+            if (!((mMatRes[i].flags & 1u) || mMatRes[i].base_pending)) continue;   // (no base map)
             ++mWbStats.revived_cleared;
-            if (wbLogAllowed())
-                LL_INFOS("VKWhiteBase") << "revived material " << i << " (resolution had been cleared; before this fix it shaded white until a later scan) -> base_resolved="
+            if (mMatRes[i].base_pending)
+            {
+                // The fix's own test: a drawn material whose named base map got no slot even now.
+                ++mWbStats.gained_unresolved;
+                LLUUID gids[4];
+                if (wbLogAllowed() && mm.materialTextureIds(i, gids))
+                    LL_INFOS("VKWhiteBase") << "gained material " << i << " still has no base slot after its resolve: tex="
+                        << gids[0] << " reason=" << whyUnresolved(gids[0], false, img_starved) << " " << rowOfMat(i) << LL_ENDL;
+            }
+            else if (wbLogAllowed())
+                LL_INFOS("VKWhiteBase") << "revived material " << i << " (gained while unresolved"
+                    << (cleared ? ", resolution cleared" : "") << ") -> base_resolved="
                     << ((mMatRes[i].flags & 1u) ? 1 : 0) << " " << rowOfMat(i) << LL_ENDL;
         }
         LLVKHitch::count("vk_texMatsRevived", n_rev);
@@ -10266,10 +10324,12 @@ uint32_t LLCleanRendererVK::uploadRealMaterialTextures(bool full)
                            << " (hw " << mTextureCount << ")"
                            << " emis_gated=" << s_emis_gated   // RenderVKEmissivePendingGate
                            // white-base diag (VKWhiteBase lines): live resolves left without
-                           // their base map (of which regressions), dead->live revivals (of
-                           // which had been cleared), refused stale clears, material flips
+                           // their base map (of which regressions), gained materials (of which
+                           // were unresolved and resolved in the same pass / of which still got
+                           // no base slot), refused stale clears, material flips
                            << " white_base=" << mWbStats.white_live << "/" << mWbStats.regress
                            << " revived=" << mWbStats.revived << "/" << mWbStats.revived_cleared
+                           << "/" << mWbStats.gained_unresolved
                            << " clear_refused=" << mWbStats.clear_avoided
                            << " mat_flips=" << mWbStats.flips << LL_ENDL;
         s_uploaded = s_reresolved = s_img_ops = s_emis_gated = 0;
@@ -53961,14 +54021,10 @@ void LLCleanRendererVK::recordWorld(VkCommandBuffer cmd, VkImageView colorView,
                 {
                     gbStaticOpaque = mGbufNtOpaquePipe[0];
                     gbDsOpaque = mGbufNtOpaquePipe[1];
-                    // Under exact VK_COMPARE_OP_EQUAL (non-relaxed), cut-out mask texels never wrote
-                    // depth in the pre-pass and fail hardware Early-Z EQUAL, so mask buckets can also
-                    // omit redundant textureQueryLod + maskTestAlpha + discard (relaxed LEQUAL stays untouched).
-                    if (!vkPrepassRelaxedCompare())
-                    {
-                        gbStatic = mGbufNtOpaquePipe[0];
-                        gbDs = mGbufNtOpaquePipe[1];
-                    }
+                    // The mask buckets keep the FS that alpha-tests. EQUAL alone does not reject a
+                    // cut-out texel: when an opaque face lies exactly on the mask face (layered mesh
+                    // bodies, faces sharing one geometry) the opaque face wrote that same depth, and
+                    // the cut-out texel would draw solid over it.
                 }
                 else
                 {
@@ -54050,8 +54106,9 @@ void LLCleanRendererVK::recordWorld(VkCommandBuffer cmd, VkImageView colorView,
                                 && gbp != mGbufFullVsPipe && mGbufRigOpaquePipe[0] && mGbufRigOpaquePipe[1];
             const VkPipeline gbRigOpq0  = useRigOpq ? mGbufRigOpaquePipe[0] : gbp[2];
             const VkPipeline gbRigOpq1  = useRigOpq ? mGbufRigOpaquePipe[1] : gbp[3];
-            const VkPipeline gbRigMask0 = (useRigOpq && !vkPrepassRelaxedCompare()) ? mGbufRigOpaquePipe[0] : gbp[2];
-            const VkPipeline gbRigMask1 = (useRigOpq && !vkPrepassRelaxedCompare()) ? mGbufRigOpaquePipe[1] : gbp[3];
+            // (mask: always the alpha-testing FS -- a coincident opaque layer makes EQUAL pass, as above)
+            const VkPipeline gbRigMask0 = gbp[2];
+            const VkPipeline gbRigMask1 = gbp[3];
             drawBucket(gbRigOpq0,  3);   // rigged opaque
             drawBucket(gbRigMask0, 4);   // rigged mask
             drawBucket(gbRigOpq1,  8);   // double-sided rigged opaque

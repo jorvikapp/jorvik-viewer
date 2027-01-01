@@ -393,6 +393,59 @@ void SLAOSets::notifyChanged()
 // Inventory scanning
 //-----------------------------------------------------------------------------
 
+S32 SLAOSets::countAnimationsIn(const LLUUID& folder_id, std::string& set_names) const
+{
+    return countAnimationsIn(uuid_vec_t{ folder_id }, set_names);
+}
+
+S32 SLAOSets::countAnimationsIn(const uuid_vec_t& ids, std::string& set_names) const
+{
+    const auto inside = [&ids](const LLUUID& object_id)
+    {
+        return std::any_of(ids.begin(), ids.end(), [&object_id](const LLUUID& id)
+            { return id.notNull() && gInventory.isObjectDescendentOf(object_id, id); });
+    };
+    uuid_set_t found;
+    set_names.clear();
+    for (const SLAOSet* set : getSortedSets())
+    {
+        if (!set || inside(set->mFolderID))
+        {
+            continue;
+        }
+        bool used = false;
+        for (const auto& anims : set->mAnims)
+        {
+            for (const SLAOAnim& anim : anims)
+            {
+                if (anim.mTargetID.notNull() && inside(anim.mTargetID))
+                {
+                    found.insert(anim.mTargetID);
+                    used = true;
+                }
+            }
+        }
+        if (used)
+        {
+            set_names += (set_names.empty() ? "" : ", ") + set->mName;
+        }
+    }
+    return static_cast<S32>(found.size());
+}
+
+// static
+bool SLAOSets::askBeforeDeleting(const uuid_vec_t& ids, std::function<void(const LLSD&, const LLSD&)> answer)
+{
+    std::string set_names;
+    const S32 count = instanceExists() ? instance().countAnimationsIn(ids, set_names) : 0;
+    if (count <= 0)
+    {
+        return false;
+    }
+    LLNotificationsUtil::add("ConfirmDeleteAOAnimations", LLSD().with("AO_COUNT", count).with("AO_SETS", set_names), LLSD(), answer);
+    return true;
+}
+
 LLUUID SLAOSets::findRootFolder() const
 {
     if (!gInventory.isInventoryUsable())

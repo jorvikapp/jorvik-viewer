@@ -29,6 +29,7 @@
 
 #include "llslurl.h"
 
+#include "jvhoplink.h"
 #include "llpanellogin.h"
 #include "llviewercontrol.h"
 #include "llviewernetwork.h"
@@ -68,6 +69,19 @@ LLSLURL::LLSLURL(const std::string& slurl)
     else if (slurl == SIM_LOCATION_HOME)
     {
         mType = HOME_LOCATION;
+    }
+    else if (JVHopLink::isHop(slurl))
+    {
+        // A place on another grid, reached from the one we are on: the grid stays ours.
+        JVHopLink::Link link;
+        if (JVHopLink::parse(slurl, link))
+        {
+            mType     = LOCATION;
+            mGrid     = LLGridManager::getInstance()->getGridId();
+            mRegion   = link.lookupName();
+            mPosition = LLVector3(link.x, link.y, link.z);
+            mHopURL   = link.url();
+        }
     }
     else
     {
@@ -390,6 +404,10 @@ std::string LLSLURL::getSLURLString() const
             return SIM_LOCATION_LAST;
         case LOCATION:
         {
+            if (isHop())
+            {
+                return mHopURL;
+            }
             // lookup the grid
             S32 x = ll_round((F32)mPosition[VX]);
             S32 y = ll_round((F32)mPosition[VY]);

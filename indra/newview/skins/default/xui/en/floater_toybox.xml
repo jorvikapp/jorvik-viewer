@@ -98,8 +98,20 @@
   </toolbar>
   </panel>
   </scroll_container>
+  <check_box
+    control_name="LockToolbars"
+    follows="left|bottom"
+    height="23"
+    label="Lock toolbars"
+    layout="topleft"
+    left="20"
+    name="lock_toolbars"
+    tool_tip="Keep the buttons where they are: they still work, but can't be dragged or removed by accident"
+    top="395"
+    width="240" />
   <button
     follows="right|bottom"
+    disabled_control="LockToolbars"
     height="23"
     label="Clear all toolbars"
     label_selected="Clear all toolbars"
@@ -112,6 +124,7 @@
   </button>
   <button
     follows="right|bottom"
+    disabled_control="LockToolbars"
     height="23"
     label="Restore defaults"
     label_selected="Restore defaults"

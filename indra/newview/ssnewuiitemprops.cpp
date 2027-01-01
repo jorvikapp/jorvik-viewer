@@ -17,6 +17,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "ssnewuiwindow.h"
+#include "jvcurrency.h"
 #include "ssnewuiwindowkinds.h"
 #include "ssnewuifieldfocus.h"
 #include "ssnewuiitempropsdocs.h"
@@ -851,8 +852,8 @@ private:
         if (focus != "ip-price")
             set(mV.price, s.price, "price");
         set(mV.priceHint, std::string(s.priceMixed ? "mixed" : ""), "priceHint");
-        set(mV.priceTip, std::string(ssitemprops::tipPrice()), "priceTip");
-        set(mV.saleWarn, s.saleWarn, "saleWarn");
+        set(mV.priceTip, JVCurrency::text(ssitemprops::tipPrice()), "priceTip");
+        set(mV.saleWarn, JVCurrency::text(s.saleWarn), "saleWarn");
         set(mV.rezNote, s.rezNote, "rezNote");
 
         if (waiting)
@@ -1019,7 +1020,7 @@ private:
         int price = 0;
         if (!ssitemprops::parsePrice(mV.price, price))
         {
-            setError(ssitemprops::priceError()); // (said, never corrected: the typed text stays until the next edit)
+            setError(JVCurrency::text(ssitemprops::priceError())); // (said, never corrected: the typed text stays until the next edit)
             return;
         }
         change(ssitemprops::Field::Sale, [price](LLViewerInventoryItem& c, const LLViewerInventoryItem&, const ssitemprops::Item&)

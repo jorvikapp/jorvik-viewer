@@ -20,6 +20,7 @@
 //     landmark it has elsewhere, else a new one); filled, a click moves the favourite to the Landmarks
 //     folder, never to the Trash.
 #pragma once
+#include "jvhoplink.h"
 #include "llcommandsurface.h" // slcmd::fold, words, highlight, Part
 
 #include <algorithm>
@@ -415,7 +416,8 @@ inline int highlightAfter(const std::vector<Row>& before, int index, bool chosen
 
 struct Slurl
 {
-    std::string region;      // empty with `here`
+    std::string region;      // empty with `here`; for a hop:// link grid.example:8002:Region
+    std::string hop;         // the hop:// link itself, if it is one
     bool        here   = false; // plain x/y/z: the region you are in
     bool        hasPos = false;
     float       x = 128.f, y = 128.f, z = 0.f;
@@ -528,12 +530,16 @@ inline bool parseSlurl(const std::string& text, Slurl& out)
     }
     if (!scheme && detail::startsWithFolded(s, "hop://"))
     {
-        s                = s.substr(std::strlen("hop://"));
-        const size_t cut = s.find('/');
-        if (cut == std::string::npos)
+        JVHopLink::Link link; // the grid is part of the place: without it the name is looked up here
+        if (!JVHopLink::parse(s, link))
             return false;
-        s      = s.substr(cut + 1); // the grid's host
-        scheme = true;
+        out.region = link.lookupName();
+        out.hop    = link.url();
+        out.hasPos = link.hasPos;
+        out.x      = link.x;
+        out.y      = link.y;
+        out.z      = link.z;
+        return true;
     }
     if (!scheme && (s.find("://") != std::string::npos))
         return false; // a web page

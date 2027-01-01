@@ -42,10 +42,10 @@ static Rgba parse(const std::string& hex)
     return { byte(0), byte(1), byte(2), byte(3) };
 }
 
-// The kit's surface (#f5f6f8 light, #10151e dark, the logo's ink, 92 %) over a world behind it, blended as the surface draws.
+// The kit's surface (#f5f6f8 light, #242424 dark, 92 %) over a world behind it, blended as the surface draws.
 static double surface(bool light, double world)
 {
-    const double s = light ? 0xf5 / 255.0 : 0x10 / 255.0, g = light ? 0xf6 / 255.0 : 0x15 / 255.0, b = light ? 0xf8 / 255.0 : 0x1e / 255.0;
+    const double s = light ? 0xf5 / 255.0 : 0x24 / 255.0, g = light ? 0xf6 / 255.0 : 0x24 / 255.0, b = light ? 0xf8 / 255.0 : 0x24 / 255.0;
     const double k = 0.92;
     return lum(k * s + (1 - k) * world, k * g + (1 - k) * world, k * b + (1 - k) * world);
 }

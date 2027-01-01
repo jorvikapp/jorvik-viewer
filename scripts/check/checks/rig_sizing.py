@@ -5,7 +5,8 @@ simulation of buildRiggedFrame's scan / request, rigPrestep's grow and the cull'
 arena, spill, deterministic drop, lagged readback) around the real target and capacity code. With
 the VRAM ladder calm no rigged face may stay dropped past the frame it arrived; the old
 demand-following policy must still reproduce the lagged drops (the model sees the bug); every
-capacity stays inside the rigged budget; faces return once pressure ends.
+capacity stays inside the rigged budget; faces return once pressure ends; a slowly rising budget does not
+re-create the buffer over and over (#1865).
 """
 import os
 import shutil

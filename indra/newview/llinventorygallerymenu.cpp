@@ -46,6 +46,7 @@
 #include "llnotificationsutil.h"
 #include "llpreviewtexture.h"
 #include "lltrans.h"
+#include "slaosets.h"
 #include "llviewerfoldertype.h"
 #include "llviewerwindow.h"
 #include "llvoavatarself.h"
@@ -187,7 +188,18 @@ void LLInventoryGalleryContextMenu::doToSelected(const LLSD& userdata)
     }
     else if ("purge" == action)
     {
-        const auto retained = inventory_ui_remove(std::vector<LLUUID>(mUUIDs.begin(), mUUIDs.end()), LLPointer<LLInventoryCallback>());
+        const std::vector<LLUUID> ids(mUUIDs.begin(), mUUIDs.end());
+        if (SLAOSets::askBeforeDeleting(ids, [ids](const LLSD& notification, const LLSD& response)
+            {
+                if (LLNotificationsUtil::getSelectedOption(notification, response) == 0)
+                {
+                    [[maybe_unused]] const auto kept = inventory_ui_remove(ids, LLPointer<LLInventoryCallback>()); // says so itself when refused
+                }
+            }))
+        {
+            return;
+        }
+        const auto retained = inventory_ui_remove(ids, LLPointer<LLInventoryCallback>());
         if (!retained.accepted()) return;
     }
     else if ("goto" == action)

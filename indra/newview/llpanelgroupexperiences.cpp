@@ -75,7 +75,12 @@ void LLPanelGroupExperiences::activate()
 
     const auto admission = LLExperienceCache::instance().getGroupExperiences(getGroupID(),
         boost::bind(&LLPanelGroupExperiences::groupExperiencesResults, getDerivedHandle<LLPanelGroupExperiences>(), _1));
-    if (!admission.accepted()) llExperienceReadNotice();
+    // A grid without experiences (OpenSim) is not a failure: nothing is said about it
+    llExperienceRefusedNotice(admission, "Group experiences");
+    if (admission.code() == LLAdmission::Code::Unavailable && hasString("no_experiences"))
+    {
+        mExperiencesList->setNoItemsCommentText(getString("no_experiences"));
+    }
 }
 
 void LLPanelGroupExperiences::setGroupID(const LLUUID& id)

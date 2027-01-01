@@ -283,7 +283,7 @@ void LLToastNotifyPanel::init( LLRect rect, bool show_images )
     // is it a script dialog?
     mIsScriptDialog = (notif_name == "ScriptDialog" || notif_name == "ScriptDialogGroup");
 
-    bool is_content_trusted = (notif_name != "LoadWebPage");
+    bool is_content_trusted = isNotificationContentTrusted(mNotification);
     // is it a caution?
     //
     // caution flag can be set explicitly by specifying it in the notification payload, or it can be set implicitly if the

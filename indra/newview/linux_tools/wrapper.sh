@@ -327,19 +327,20 @@ if [ -z "${SLIPSTREAM_SKIP_MEDIA_CHECK}" ] && [ -z "${packaged_by}" ] && [ -f li
     fi
 fi
 
-# Copy "$@" to ARGS string specifically to delete the --skip-gridargs switch.
+# Copy "$@" to the ARGS array specifically to delete the --skip-gridargs switch.
 # The gridargs.dat file is no more, but we still want to avoid breaking
 # scripts that invoke this one with --skip-gridargs.
-# Note: In sh, we don't have arrays like in Bash. So, we use a string instead to store the arguments.
+# Never put these through eval: a link from a web page arrives here, and
+# $(...) or backticks in it would run as commands.
 # --x11 / --wayland pick the display backend for this run (same as
 # SDL_VIDEO_DRIVER=x11 / =wayland, overriding the Display backend preference).
-ARGS=""
+ARGS=()
 for ARG in "$@"; do
     case "$ARG" in
         --skip-gridargs) ;;
         --x11) export SDL_VIDEO_DRIVER=x11 ;;
         --wayland) export SDL_VIDEO_DRIVER=wayland ;;
-        *) ARGS="$ARGS \"$ARG\"" ;;
+        *) ARGS+=("$ARG") ;;
     esac
 done
 slipstream_select_cef_display_backend
@@ -375,10 +376,9 @@ slipstream_select_cef_display_backend
 
 # Run the program.
 # Don't quote $LL_WRAPPER because, if empty, it should simply vanish from the
-# command line. But DO quote "$ARGS": preserve separate args as
+# command line. But DO quote "${ARGS[@]}": preserve separate args as
 # individually quoted.
-# Note: In sh, we don't have arrays like in Bash. So, we use a string instead to store the arguments.
-eval "$LL_WRAPPER bin/do-not-directly-run-jorvik-viewer-bin $ARGS"
+$LL_WRAPPER bin/do-not-directly-run-jorvik-viewer-bin "${ARGS[@]}"
 LL_RUN_ERR=$?
 
 # A freshly installed update that died before it reached the login screen is rolled back

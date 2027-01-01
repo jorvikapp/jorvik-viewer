@@ -15,6 +15,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "ssnewuiwindow.h"
+#include "jvcurrency.h"
 #include "ssnewuiwindowkinds.h"
 #include "ssnewuimodeldocs.h"
 #include "ssnewuimodelbundle.h"
@@ -410,7 +411,7 @@ private:
         // the land impact: always shown, the largest part marked
         const bool quoted = held && q.fee >= 0;
         put(mV.li, quoted ? llformat("%d", ssmodel::landImpactShown(q.landImpact)) : std::string("\xE2\x80\x93"), "li");
-        put(mV.fee, quoted ? "L$" + llformat("%d", q.fee) : std::string("\xE2\x80\x93"), "fee");
+        put(mV.fee, quoted ? JVCurrency::prefix() + llformat("%d", q.fee) : std::string("\xE2\x80\x93"), "fee");
         std::vector<ssmodelv::PartV> parts;
         if (quoted)
         {
@@ -1294,7 +1295,7 @@ private:
                 ins.push_back(LLBulkUpload::matIn(m));
         return ins;
     }
-    static std::string moneyOrFree(int fee) { return fee > 0 ? "L$" + llformat("%d", fee) : std::string(); }
+    static std::string moneyOrFree(int fee) { return fee > 0 ? JVCurrency::prefix() + llformat("%d", fee) : std::string(); }
     static std::string plural(const std::string& one, const std::string& many, int n)
     {
         LLStringUtil::format_map_t a;
@@ -1354,7 +1355,7 @@ private:
             }
             const int fee = plan.materialFee[m];
             matsFee += fee;
-            rows.push_back({ mScan->mMaterials[m].mName, face[m], tex, fee > 0 ? "L$" + llformat("%d", fee) : word("NewUIModelMatFree") });
+            rows.push_back({ mScan->mMaterials[m].mName, face[m], tex, fee > 0 ? JVCurrency::prefix() + llformat("%d", fee) : word("NewUIModelMatFree") });
         }
         put(mV.matRows, rows, "matRows");
         put(mV.matCaption, word("NewUIModelMatCaption"), "matCaption");
@@ -1366,7 +1367,7 @@ private:
         {
             LLStringUtil::format_map_t a;
             a["[COUNT]"] = llformat("%d", (int)ins.size());
-            a["[FEE]"]   = matsFee > 0 ? "L$" + llformat("%d", matsFee) : word("NewUIModelMatFree");
+            a["[FEE]"]   = matsFee > 0 ? JVCurrency::prefix() + llformat("%d", matsFee) : word("NewUIModelMatFree");
             sum          = word(mPutOn ? "NewUIModelMatsSumFirst" : "NewUIModelMatsSumNever", a);
         }
         put(mV.matsSum, sum, "matsSum");
@@ -1374,8 +1375,8 @@ private:
         std::vector<ssmodelv::PartV> fees;
         if (active && q.fee >= 0)
         {
-            fees.push_back({ word("NewUIModelFeeModel"), "L$" + llformat("%d", q.fee), false });
-            fees.push_back({ word("NewUIModelFeeMats"), matsFee > 0 ? "L$" + llformat("%d", matsFee) : word("NewUIModelMatFree"), false });
+            fees.push_back({ word("NewUIModelFeeModel"), JVCurrency::prefix() + llformat("%d", q.fee), false });
+            fees.push_back({ word("NewUIModelFeeMats"), matsFee > 0 ? JVCurrency::prefix() + llformat("%d", matsFee) : word("NewUIModelMatFree"), false });
         }
         put(mV.feeParts, fees, "feeParts");
         // Into: a folder of its own, named after the file

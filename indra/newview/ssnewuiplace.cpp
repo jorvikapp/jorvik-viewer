@@ -882,7 +882,10 @@ void SSNewUIPlace::pick(int row)
             const ssplace::Slurl at     = s->slurl;
             const std::string    region = at.here ? hereRegion() : at.region;
             close();
-            goToRegion(region, LLVector3(at.x, at.y, at.z));
+            if (!at.hop.empty())
+                LLNavigationBar::getInstance()->navigateTo(at.hop);
+            else
+                goToRegion(region, LLVector3(at.x, at.y, at.z));
             return;
         }
         case ssplace::Kind::Search:

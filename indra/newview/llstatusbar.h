@@ -97,6 +97,9 @@ public:
 
     void setBalanceVisible(bool visible);
 
+    // The grid's money has another name now: this bar is made only once
+    void renameCurrency(const std::string& from, const std::string& to);
+
     LLPanelNearByMedia* getNearbyMediaPanel() { return mPanelNearByMedia; }
 
     // #703 The new interface's status bar (ssnewuistatus.cpp) opens these pull-downs under its own

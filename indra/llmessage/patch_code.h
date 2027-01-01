@@ -43,7 +43,7 @@ void    init_patch_decoding(LLBitPack &bitpack);
 // or, for the group header, when the patch size is not 16 or 32. Callers must
 // drop the patch data on failure.
 bool    decode_patch_group_header(LLBitPack &bitpack, LLGroupHeader *gopp);
-bool    decode_patch_header(LLBitPack &bitpack, LLPatchHeader *ph);
+bool    decode_patch_header(LLBitPack &bitpack, LLPatchHeader *ph, bool large_region = false);
 // patches must hold at least patch_size * patch_size entries
 bool    decode_patch(LLBitPack &bitpack, S32 *patches);
 

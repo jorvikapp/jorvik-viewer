@@ -63,6 +63,7 @@
 #include "slviewermenu.h"
 #include "slbuildrules.h"
 #include "slobjectedit.h"
+#include "jvshopping.h"
 #include "llagent.h"
 #include "llagentaccess.h"
 #include "llagentbenefits.h"
@@ -4173,12 +4174,14 @@ void handle_buy_object(LLSaleInfo sale_info)
     }
 
     LLFloaterBuy::show(sale_info);
+    JVShopping::noteNewThings();
 }
 
 
 void handle_buy_contents(LLSaleInfo sale_info)
 {
     LLFloaterBuyContents::show(sale_info);
+    JVShopping::noteNewThings();
 }
 
 void handle_region_dump_temp_asset_data()

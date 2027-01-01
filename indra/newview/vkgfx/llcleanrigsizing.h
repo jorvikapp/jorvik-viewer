@@ -139,6 +139,9 @@ namespace LLCleanRigSizing
     // a grow takes 1/16 headroom (min 4096: the visible demand creeps up while a venue fills,
     // and an exact fit re-created a 2+ GB buffer several times a second); a shrink takes the
     // target as is; otherwise the capacity is unchanged.
+    // The skin cache arena follows the same rule (#1865): its target is bounded by the rigged
+    // budget, which creeps up for minutes while the smoothed VRAM budget recovers, and a grow of
+    // only 4096 vertices re-created the buffer (a device wait, ~37 ms) about twice a second.
     inline uint64_t dynCapacityFor(uint64_t cap, uint64_t target, bool shrink)
     {
         if (cap < target || shrink) return target + std::max<uint64_t>(4096u, shrink ? 0u : target / 16u);
@@ -146,7 +149,8 @@ namespace LLCleanRigSizing
     }
     inline uint64_t cacheCapacityFor(uint64_t cap, uint64_t target, bool shrink)
     {
-        if (cap < target || shrink) return target ? target + 4096u : 0u;
+        if (cap < target || shrink)
+            return target ? target + std::max<uint64_t>(4096u, shrink ? 0u : target / 16u) : 0u;
         return cap;
     }
 

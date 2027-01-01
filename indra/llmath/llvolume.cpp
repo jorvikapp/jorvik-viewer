@@ -2513,12 +2513,6 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
                 continue;
             }
 
-            U16* indices = (U16*) &(idx[0]);
-            for (U32 j = 0; j < num_indices; ++j)
-            {
-                face.mIndices[j] = indices[j];
-            }
-
             //copy out vertices
             U32 num_verts = static_cast<U32>(pos.size())/(3*2);
             if (num_verts == 0)
@@ -2538,6 +2532,30 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
                 LL_WARNS() << "Invalid vertex count " << num_verts << " exceeds maximum for face index: " << i << LL_ENDL;
                 mVolumeFaces.clear();
                 return false;
+            }
+
+            // An index past the last vertex would read outside the face (secondlife/viewer p#793).
+            const U16* indices = (const U16*) &(idx[0]);
+            bool indices_valid = true;
+            for (size_t j = 0; j < num_indices; ++j)
+            {
+                if (indices[j] >= num_verts)
+                {
+                    indices_valid = false;
+                    break;
+                }
+                face.mIndices[j] = indices[j];
+            }
+            if (!indices_valid)
+            {
+                LL_WARNS() << "Triangle index out of range for " << num_verts << " vertices, face left empty. face index: " << i << " Total: " << face_count << LL_ENDL;
+                face.resizeIndices(3);
+                face.resizeVertices(1);
+                face.mPositions->clear();
+                face.mNormals->clear();
+                face.mTexCoords->setZero();
+                memset(face.mIndices, 0, sizeof(U16) * 3);
+                continue;
             }
 
             face.resizeVertices(num_verts);
@@ -2768,6 +2786,12 @@ bool LLVolume::unpackVolumeFacesInternal(const LLSD& mdl)
                 if (cur_vertex != num_verts || idx != weights.size())
                 {
                     LL_WARNS() << "Vertex weight count does not match vertex count!" << LL_ENDL;
+                }
+                // Vertices the data did not reach: the same weight as one without influences,
+                // never whatever the memory held.
+                for (; cur_vertex < num_verts; ++cur_vertex)
+                {
+                    face.mWeights[cur_vertex].set(0.999f, 0.f, 0.f, 0.f);
                 }
 
             }

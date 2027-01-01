@@ -6,6 +6,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "ssnewuiwindow.h"
+#include "jvcurrency.h"
 #include "slstandardkeys.h"
 #include "ssnewuiwindowkinds.h"
 #include "ssnewuiwindowroute.h"
@@ -1740,7 +1741,7 @@ private:
         set(mV.priceRO, !g.canSetPrice, "priceRO");
         set(mV.saleKind, std::string(slbuild::saleKindName(g.saleKind)), "saleKind");
         set(mV.kindRO, !g.canSetKind, "kindRO");
-        set(mV.saleWarn, g.sale.warning, "saleWarn");
+        set(mV.saleWarn, JVCurrency::text(g.sale.warning), "saleWarn");
     }
 
     // The kind a sale is put on with: the one it has when that is still allowed, else Copy, else the first allowed.

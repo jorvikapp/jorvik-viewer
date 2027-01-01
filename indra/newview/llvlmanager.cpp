@@ -37,6 +37,7 @@
 #include "llbitpack.h"
 
 const   char    LAND_LAYER_CODE                 = 'L';
+const   char    LARGE_LAND_LAYER_CODE           = 'M'; // OpenSim, regions larger than 256 m
 const   char    WIND_LAYER_CODE                 = '7';
 const   char    CLOUD_LAYER_CODE                = '8';
 
@@ -54,7 +55,7 @@ LLVLManager::~LLVLManager()
 
 void LLVLManager::addLayerData(LLVLData *vl_datap, const S32Bytes mesg_size)
 {
-    if (LAND_LAYER_CODE == vl_datap->mType)
+    if (LAND_LAYER_CODE == vl_datap->mType || LARGE_LAND_LAYER_CODE == vl_datap->mType)
     {
         mLandBits += mesg_size;
     }
@@ -96,9 +97,9 @@ void LLVLManager::unpackData(const S32 num_packets)
                        << (S32)datap->mType << " patch size " << (S32)goph.patch_size << LL_ENDL;
             continue;
         }
-        if (LAND_LAYER_CODE == datap->mType)
+        if (LAND_LAYER_CODE == datap->mType || LARGE_LAND_LAYER_CODE == datap->mType)
         {
-            datap->mRegionp->getLand().decompressDCTPatch(bit_pack, &goph, false);
+            datap->mRegionp->getLand().decompressDCTPatch(bit_pack, &goph, LARGE_LAND_LAYER_CODE == datap->mType);
         }
         else if (WIND_LAYER_CODE == datap->mType)
         {

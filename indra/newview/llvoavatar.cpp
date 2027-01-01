@@ -11130,6 +11130,16 @@ LLViewerTexture* LLVOAvatar::getBakedTexture(const U8 te)
     LLViewerTexLayerSet* layerset = NULL;
     layerset = getTexLayerSet(te);
 
+    // Drawing our own skin locally outside the appearance editor (OpenSim, or a layer hidden
+    // in our own view): bakes-on-mesh bodies show the local composite too. OpenSim does not
+    // send our new bakes back, so the baked texture here is stale, or missing (white). Until
+    // the composite has rendered once, and for a bake that never does (no skirt worn), the
+    // baked texture stays.
+    if (layerset && isUsingLocalAppearance() && !isEditingAppearance()
+        && layerset->hasComposite() && layerset->getViewerComposite()->isInitialized())
+    {
+        return layerset->getViewerComposite();
+    }
 
     if (!isEditingAppearance() && is_layer_baked)
     {

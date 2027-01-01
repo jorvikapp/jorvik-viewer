@@ -93,7 +93,8 @@ public:
 
     // Batched deactivateGesture(): one DeactivateGestures message per
     // GESTURE_MSG_MAX_BLOCKS gestures and a single observer notification.
-    void deactivateGestures(const uuid_vec_t& item_ids);
+    // remove_cof_links: false when the caller already replaces the COF contents.
+    void deactivateGestures(const uuid_vec_t& item_ids, bool remove_cof_links = true);
 
     // Upper bound on Data blocks per (De)ActivateGestures message; the
     // MTU check can make ActivateGestures messages smaller.
@@ -104,6 +105,11 @@ public:
     void deactivateSimilarGestures(LLMultiGesture* gesture, const LLUUID& in_item_id);
 
     bool isGestureActive(const LLUUID& item_id);
+
+    // Whether moving this item to the trash switches its gesture off. True for an active
+    // gesture itself and for its link in the current outfit; a link anywhere else (a saved
+    // outfit) only refers to the gesture, which stays on.
+    bool trashingDeactivates(const LLInventoryItem* item);
 
     // True when an active gesture has this key+mask as its hot key (no side effects)
     bool hasKeyTrigger(KEY key, MASK mask) const;

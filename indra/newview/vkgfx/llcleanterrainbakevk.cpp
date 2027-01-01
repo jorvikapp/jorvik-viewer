@@ -500,6 +500,7 @@ void LLCleanRendererVK::terrBakeTick(uint32_t rh)
         const uint64_t handle = rg->getHandle();
         const LLCleanTerrainInputs* ti = LLCleanIngest::terrainInputs(handle);
         if (!ti || !ti->complete() || ti->gpe < 2) continue;   // patches still arriving: live shading
+        if (ti->gpe > 2049) continue;   // OpenSim regions over 2048 m: the input grid is too large, live shading
         const uint32_t rec = ms.findTerrainRecord(handle);
         if (rec == LLCleanMaterialStore::INVALID || rec >= kTerrBakeCap || rec >= nRec) continue;
         TerrBakeRegion& r = mTerrBakes[handle];

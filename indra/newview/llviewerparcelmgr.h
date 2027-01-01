@@ -113,7 +113,7 @@ public:
     // parcel.
     void writeSegmentsFromBitmap(U8* bitmap, U8* segments);
 
-    void writeAgentParcelFromBitmap(U8* bitmap);
+    void writeAgentParcelFromBitmap(U8* bitmap, S32 cells_per_edge);
 
     // Select the collision parcel
     void selectCollisionParcel();
@@ -417,7 +417,8 @@ private:
     // SOUTH_MASK = draw south edge
     S32                         mParcelsPerEdge;
     U8*                         mHighlightSegments;
-    U8*                         mAgentParcelOverlay;
+    std::vector<U8>             mAgentParcelOverlay; // of the agent's region, which can be larger than 256 m
+    S32                         mAgentParcelsPerEdge = 0;
 
     // Raw data buffer for unpacking parcel overlay chunks
     // Size = parcels_per_edge * parcels_per_edge / parcel_overlay_chunks

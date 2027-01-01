@@ -746,7 +746,7 @@ void LLNavigationBar::onRegionNameResponse(
         LLVector3d global_pos = region_pos + (LLVector3d) local_coords;
 
         LL_INFOS() << "Teleporting to: " << LLSLURL(region_name,    global_pos).getSLURLString()  << LL_ENDL;
-        gAgent.teleportViaLocation(global_pos);
+        gAgent.teleportInRegion(region_handle, local_coords);
     }
     else if (gSavedSettings.getBOOL("SearchFromAddressBar"))
     {

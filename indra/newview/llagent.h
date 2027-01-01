@@ -748,6 +748,9 @@ public:
     void            teleportHome()  { teleportViaLandmark(LLUUID::null); }  // Go home
     void            teleportViaLure(const LLUUID& lure_id, bool godlike);   // To an invited location
     void            teleportViaLocation(const LLVector3d& pos_global);      // To a global location - this will probably need to be deprecated
+    // To a place in the region at this handle, which may be larger than 256 m (OpenSim): as a
+    // global position, a place past 256 m would name the region next to it.
+    void            teleportInRegion(U64 region_handle, const LLVector3& pos_local);
 // [RLVa:KB] - Checked: RLVa-2.0.0
     void            teleportViaLocationLookAt(const LLVector3d& pos_global, const LLVector3& look_at = LLVector3::zero);// To a global location, preserving camera rotation
 // [/RLVa:KB]

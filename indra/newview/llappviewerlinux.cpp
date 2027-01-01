@@ -72,6 +72,7 @@ namespace
     int gArgC = 0;
     char **gArgV = NULL;
     void (*gOldTerminateHandler)() = NULL;
+    bool gLinkHandedOff = false; // another viewer took our link: we only have to leave
 }
 
 
@@ -128,6 +129,13 @@ int main( int argc, char **argv )
     unsetenv( "LD_PRELOAD" ); // <FS:ND/> Get rid of any preloading, we do not want this to happen during startup of plugins.
 
     bool ok = viewer_app_ptr->init();
+    if (!ok && gLinkHandedOff)
+    {
+        // Barely started: the static destructors would use things that were never set up, and crash.
+        // Not an error either, or the launcher reports a bad shutdown.
+        fflush(nullptr);
+        _exit(0);
+    }
     if(!ok)
     {
         LL_WARNS() << "Application init failed." << LL_ENDL;
@@ -242,6 +250,7 @@ static void DoMethodeCall (GDBusConnection       *connection,
 
     g_variant_get (parameters, "(&s)", &slurl);
     dispatchSLURL(slurl);
+    g_dbus_method_invocation_return_value(invocation, nullptr); // or the caller waits until it times out
 }
 
 GDBusNodeInfo *gBusNodeInfo = nullptr;
@@ -326,19 +335,25 @@ bool LLAppViewerLinux::sendURLToOtherInstance(const std::string& url)
         return false;
     }
 
+    GError *pError = nullptr;
     auto pRes  = g_dbus_proxy_call_sync(pProxy,
                                         "GoSLURL",
                                         pArgs,
                                         G_DBUS_CALL_FLAGS_NONE,
-                                        -1, nullptr, nullptr);
+                                        -1, nullptr, &pError);
 
-
-
+    // Nobody owns the name: no viewer is running, so this one has to start.
+    const bool no_instance = pError
+        && (g_error_matches(pError, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN)
+            || g_error_matches(pError, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER));
+    if( pError )
+        g_error_free( pError );
     if( pRes )
         g_variant_unref( pRes );
     g_object_unref( pProxy );
     g_object_unref( pBus );
-    return true;
+    gLinkHandedOff = !no_instance;
+    return gLinkHandedOff;
 }
 
 #else // LL_GLIB

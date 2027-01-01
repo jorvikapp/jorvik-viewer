@@ -127,12 +127,18 @@ public:
     static void setStartSLURL(const LLSLURL& slurl);
     static LLSLURL& getStartSLURL();
 
+    // A hop:// link that came before we were in world. Grids do not log people in
+    // straight to another grid, so it is asked about once we have arrived.
+    static void setPendingHop(const std::string& url) { sPendingHop = url; }
+    static void dispatchPendingHop();
+
     static bool startLLProxy(); // Initialize the SOCKS 5 proxy
 
     static LLViewerStats::PhaseMap& getPhases() { return *sPhases; }
 private:
     friend class LLStartupListener;
     static LLSLURL sStartSLURL;
+    static std::string sPendingHop;
 
     static std::string startupStateToString(EStartupState state);
     static EStartupState gStartupState; // Do not set directly, use LLStartup::setStartupState

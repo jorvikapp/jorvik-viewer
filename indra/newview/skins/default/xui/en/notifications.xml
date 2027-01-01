@@ -6142,6 +6142,41 @@ Are you sure you want to teleport to &lt;nolink&gt;[LOCATION]&lt;/nolink&gt;?
 
   <notification
    icon="alertmodal.tga"
+   name="TeleportViaHop"
+   type="alertmodal">
+    <unique/>
+Teleport to another grid? This link goes to &lt;nolink&gt;[LOCATION]&lt;/nolink&gt;
+    <tag>confirm</tag>
+    <usetemplate
+     name="okcancelbuttons"
+     notext="Cancel"
+     yestext="Teleport"/>
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
+   name="HopAfterLogin"
+   type="alertmodal">
+    <unique/>
+Log in first, then you will be asked about teleporting to &lt;nolink&gt;[LOCATION]&lt;/nolink&gt;
+    <usetemplate
+     name="okbutton"
+     yestext="OK"/>
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
+   name="HopNeedsOpenSim"
+   type="alertmodal">
+    <unique/>
+Hop links only work from OpenSim grids, so you cannot go to &lt;nolink&gt;[LOCATION]&lt;/nolink&gt; from Second Life.
+    <usetemplate
+     name="okbutton"
+     yestext="OK"/>
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
    name="TeleportToPick"
    type="alertmodal">
     Teleport to [PICK]?
@@ -7747,6 +7782,65 @@ The folder &apos;[FOLDERNAME]&apos; is a system folder. Deleting system folders 
      ignoretext="Warn me before permanently deleting items from the Trash"
      name="okcancelignore"
      notext="Cancel"
+     yestext="OK"/>
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
+   name="ConfirmEmptyTrashAO"
+   type="alertmodal">
+Your AO is using [AO_COUNT] animation(s) that are in the Trash, in: [AO_SETS]
+
+If you empty the Trash they are gone for good, and your AO will stop playing them. To keep them, choose Cancel and move their folder out of the Trash.
+
+[COUNT] items and folders will be permanently deleted.
+    <tag>confirm</tag>
+    <form name="form">
+      <button
+       index="0"
+       name="Empty"
+       text="Empty anyway"/>
+      <button
+       default="true"
+       index="1"
+       name="Cancel"
+       text="Cancel"/>
+    </form>
+  </notification>
+
+  <notification
+   icon="alertmodal.tga"
+   name="ConfirmDeleteAOAnimations"
+   type="alertmodal">
+Your AO is using [AO_COUNT] animation(s) in what you are about to delete, in: [AO_SETS]
+
+If you delete them they are gone for good, and your AO will stop playing them.
+    <tag>confirm</tag>
+    <form name="form">
+      <button
+       index="0"
+       name="Delete"
+       text="Delete anyway"/>
+      <button
+       default="true"
+       index="1"
+       name="Cancel"
+       text="Cancel"/>
+    </form>
+  </notification>
+
+  <notification
+   icon="alert.tga"
+   name="ShoppingAwayFromHome"
+   type="alert">
+You are visiting another grid, so what you buy or are given here goes into the My Suitcase folder of your inventory.
+
+Your other folders show "(Unavailable)" until you are home again. That is normal: nothing is lost.
+
+It is best to wait until you are home before you unpack or wear new things. Items with scripts may not work before then.
+    <usetemplate
+     ignoretext="When I shop on another grid, tell me where my new things go"
+     name="okignore"
      yestext="OK"/>
   </notification>
 

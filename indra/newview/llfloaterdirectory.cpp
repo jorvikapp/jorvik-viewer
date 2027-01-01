@@ -30,6 +30,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llfloaterdirectory.h"
+#include "jvcurrency.h"
 
 // llmessage
 #include "lleventflags.h"
@@ -346,7 +347,7 @@ void LLFloaterDirectory::rebuildResultList() const
 
             LLScrollListColumn::Params ppm;
             ppm.name="ppm";
-            ppm.header.label="L$/m";
+            ppm.header.label=JVCurrency::text("L$/m");
             ppm.width.relative_width = 0.1f;
             mResultList->addColumn(ppm);
 

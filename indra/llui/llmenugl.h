@@ -135,6 +135,8 @@ public:
     // change the label
     void setLabel( const LLStringExplicit& label ) { mLabel = label; }
     std::string getLabel( void ) const { return mLabel.getString(); }
+    // As written, with its [ARGS] not filled in
+    const std::string& getLabelTemplate() const { return mLabel.getOrig(); }
     virtual bool setLabelArg( const std::string& key, const LLStringExplicit& text );
 
     // Get the parent menu for this item

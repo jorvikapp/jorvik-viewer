@@ -26,6 +26,7 @@
 #define SS_NEWUIUPLOADRULES_H
 
 #include "ssnewuilsllex.h"
+#include "../llcommon/jvcurrency.h"
 
 #include <algorithm>
 #include <cctype>
@@ -342,8 +343,8 @@ inline Footer footer(const std::vector<Row>& rows, size_t cap = 256)
 inline std::string uploadLabel(const Footer& f, int balance)
 {
     if (f.total > balance)
-        return "L$" + thousands(f.total) + ", you have L$" + thousands(balance);
-    std::string s = "Upload " + std::to_string(f.items) + (f.total ? " for L$" + thousands(f.total) : std::string(", free"));
+        return JVCurrency::prefix() + thousands(f.total) + ", you have " + JVCurrency::prefix() + thousands(balance);
+    std::string s = "Upload " + std::to_string(f.items) + (f.total ? " for " + JVCurrency::prefix() + thousands(f.total) : std::string(", free"));
     if (f.waiting)
         s += " (" + std::to_string(f.waiting) + " wait)";
     return s;
@@ -355,7 +356,7 @@ inline std::string uploadLabel(const Footer& f, int balance)
 inline std::string endText(int uploaded, int cost, int failed, int chargeUnknown = 0)
 {
     std::string s = uploaded <= 0 ? std::string("Nothing uploaded")
-                    : std::to_string(uploaded) + " uploaded" + (cost > 0 ? " for L$" + thousands(cost) : std::string(", free"));
+                    : std::to_string(uploaded) + " uploaded" + (cost > 0 ? " for " + JVCurrency::prefix() + thousands(cost) : std::string(", free"));
     if (failed <= 0)
         return s;
     chargeUnknown = std::clamp(chargeUnknown, 0, failed);

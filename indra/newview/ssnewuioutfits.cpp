@@ -19,6 +19,7 @@
 #include "ssnewuiwindow.h"
 #include "ssnewuilayers.h"
 #include "ssnewuifieldfocus.h"
+#include "jvlocalbake.h"
 #include "ssnewuimenus.h"
 #include "ssnewuioutfitsmodel.h"
 #include "ssnewuioutfitsview.h" // stage 2b: what the documents bind, their one event each
@@ -1472,7 +1473,7 @@ private:
             }
         mHidden.swap(still);
         if (isAgentAvatarValid() && (changed || any != mPeeking))
-            gAgentAvatarp->setLocalPeek(any, changed);
+            gAgentAvatarp->setLocalPeek(any || JVLocalBake::active(), changed); // (OpenSim: your own skin is always drawn locally)
         mPeeking = any;
     }
     // The grip's move: one step, then the next once the last has landed (the layer's place changed); given up after

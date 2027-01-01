@@ -182,6 +182,7 @@ void LLViewerTexLayerSetBuffer::postRenderTexLayerSet(bool success)
 void LLViewerTexLayerSetBuffer::midRenderTexLayerSet(bool success)
 {
     const bool update_now = mNeedsUpdate && isReadyToUpdate();
+    const bool first_render = !isInitialized();
     if (update_now)
     {
         doUpdate();
@@ -190,6 +191,14 @@ void LLViewerTexLayerSetBuffer::midRenderTexLayerSet(bool success)
     // *TODO: Old logic does not check success before setContentReady
     // we have valid texture data now
     mTextureData->setContentReady(true);
+
+    // Bakes-on-mesh faces take the composite only once it is initialized
+    // (LLVOAvatar::getBakedTexture), which doUpdate() above was too early for.
+    LLVOAvatarSelf* avatar = getViewerTexLayerSet()->getAvatar();
+    if (first_render && avatar && avatar->isUsingLocalAppearance() && !avatar->isEditingAppearance())
+    {
+        avatar->updateMeshTextures();
+    }
 }
 
 bool LLViewerTexLayerSetBuffer::isInitialized(void) const

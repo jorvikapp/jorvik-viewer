@@ -927,6 +927,9 @@ void LLWebRTCVoiceClient::tuningStop()
             mWebRTCDeviceInterface->setTuningMode(false);
         }
         mIsInTuningMode = false;
+        // #1878: the connections were not told of a mic button or push-to-talk used while tuning, and one that came up
+        // meanwhile stayed muted: give them all what is chosen now.
+        setMuteMic(mMuteMic);
     }
 }
 
@@ -3128,9 +3131,16 @@ bool LLVoiceWebRTCConnection::connectionStateMachine()
             // this connection.
             // For spatial this connection will come up as muted, but will be set to the appropriate
             // value later on when we determine the regions we connect to.
+            // (while tuning mMuted may be out of date: stay muted, tuningStop() sets it)
             if (!isSpatial())
             {
-                mWebRTCAudioInterface->setMute(mMuted);
+                mWebRTCAudioInterface->setMute(mMuted || LLWebRTCVoiceClient::getInstance()->inTuningMode());
+            }
+            else
+            {
+                // #1878: a reconnect uses this object again, still primary from last time, and nothing would then
+                // unmute it: start as a new connection does, so VOICE_STATE_SESSION_UP decides again.
+                mPrimary = false;
             }
             mWebRTCAudioInterface->setReceiveVolume(mSpeakerVolume);
             LLWebRTCVoiceClient::getInstance()->OnConnectionEstablished(mChannelID, mRegionID);
@@ -3178,7 +3188,8 @@ bool LLVoiceWebRTCConnection::connectionStateMachine()
                         mPrimary = primary;
                         if (mWebRTCAudioInterface)
                         {
-                            mWebRTCAudioInterface->setMute(mMuted || !mPrimary);
+                            // (tuning: as above)
+                            mWebRTCAudioInterface->setMute(mMuted || !mPrimary || LLWebRTCVoiceClient::getInstance()->inTuningMode());
                         }
                         sendJoin();
                     }

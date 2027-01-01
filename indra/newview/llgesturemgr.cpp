@@ -364,8 +364,9 @@ void LLGestureMgr::deactivateGesture(const LLUUID& item_id)
     msg->addUUID("SessionID", gAgent.getSessionID());
     msg->addU32("Flags", 0x0);
 
+    // The server keeps the active state on the gesture itself, not on a link to it
     msg->nextBlock("Data");
-    msg->addUUID("ItemID", item_id);
+    msg->addUUID("ItemID", base_item_id);
     msg->addU32("GestureFlags", 0x0);
 
     gAgent.sendReliableMessage();
@@ -378,7 +379,7 @@ void LLGestureMgr::deactivateGesture(const LLUUID& item_id)
 }
 
 
-void LLGestureMgr::deactivateGestures(const uuid_vec_t& item_ids)
+void LLGestureMgr::deactivateGestures(const uuid_vec_t& item_ids, bool remove_cof_links)
 {
     uuid_vec_t deactivated;
     deactivated.reserve(item_ids.size());
@@ -424,6 +425,7 @@ void LLGestureMgr::deactivateGestures(const uuid_vec_t& item_ids)
 
     // Scan the COF once instead of once per gesture
     uuid_set_t cof_linked;
+    if (remove_cof_links)
     {
         LLInventoryModel::cat_array_t cats;
         LLInventoryModel::item_array_t cof_items;
@@ -546,6 +548,17 @@ bool LLGestureMgr::isGestureActive(const LLUUID& item_id)
     const LLUUID& base_item_id = gInventory.getLinkedItemID(item_id);
     item_map_t::iterator it = mActive.find(base_item_id);
     return (it != mActive.end());
+}
+
+
+bool LLGestureMgr::trashingDeactivates(const LLInventoryItem* item)
+{
+    if (!item || item->getType() != LLAssetType::AT_GESTURE || !isGestureActive(item->getUUID()))
+    {
+        return false;
+    }
+    return !item->getIsLinkType()
+        || gInventory.isObjectDescendentOf(item->getUUID(), LLAppearanceMgr::instance().getCOF());
 }
 
 

@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "slposewindow.h"
+#include "jvcurrency.h"
 #include "slposestudiodocs.h"
 #include "slposestudioview.h"
 
@@ -83,7 +84,7 @@ bool hasString(const std::string& key)
 std::string getString(const std::string& key)
 {
     const auto it = kStrings.find(key);
-    return it != kStrings.end() ? it->second : key;
+    return JVCurrency::text(it != kStrings.end() ? it->second : key);
 }
 
 class Creator final : public Window

@@ -49,6 +49,7 @@
 #include "llnotificationsutil.h"
 #include "llmarketplacefunctions.h"
 #include "llwindow.h"
+#include "slaosets.h"
 #include "llviewercontrol.h"
 #include "llviewernetwork.h"
 #include "llpreview.h"
@@ -4616,6 +4617,19 @@ void LLInventoryModel::emptyFolderType(const std::string notification, LLFolderT
             countDescendents(trash_id, LLInventoryModel::INCLUDE_TRASH, cat_count, items_count); //All descendants
             S32 item_count = cat_count + items_count;
             args["COUNT"] = item_count;
+
+            // An AO set holds only links: without the originals it plays nothing. This
+            // question is asked even where the usual one is turned off.
+            std::string ao_sets;
+            const S32 ao_count = SLAOSets::instanceExists() ? SLAOSets::instance().countAnimationsIn(trash_id, ao_sets) : 0;
+            if (ao_count > 0)
+            {
+                args["AO_COUNT"] = ao_count;
+                args["AO_SETS"] = ao_sets;
+                LLNotificationsUtil::add("ConfirmEmptyTrashAO", args, LLSD(),
+                                         boost::bind(&LLInventoryModel::callbackEmptyFolderType, this, _1, _2, preferred_type));
+                return;
+            }
         }
         LLNotificationsUtil::add(notification, args, LLSD(),
                                         boost::bind(&LLInventoryModel::callbackEmptyFolderType, this, _1, _2, preferred_type));
@@ -4653,7 +4667,7 @@ void LLInventoryModel::removeCategory(const LLUUID& category_id)
         return;
     }
 
-    // Look for any gestures and deactivate them
+    // Look for any gestures and deactivate them (#1881: not those only linked from here)
     LLInventoryModel::cat_array_t   descendent_categories;
     LLInventoryModel::item_array_t  descendent_items;
     collectDescendents(category_id, descendent_categories, descendent_items, false);
@@ -4663,11 +4677,9 @@ void LLInventoryModel::removeCategory(const LLUUID& category_id)
          ++iter)
     {
         const LLViewerInventoryItem* item = (*iter);
-        const LLUUID& item_id = item->getUUID();
-        if (item->getType() == LLAssetType::AT_GESTURE
-            && LLGestureMgr::instance().isGestureActive(item_id))
+        if (LLGestureMgr::instance().trashingDeactivates(item))
         {
-            LLGestureMgr::instance().deactivateGesture(item_id);
+            LLGestureMgr::instance().deactivateGesture(item->getUUID());
         }
     }
 

@@ -128,6 +128,14 @@
     <menu_item_call.on_click function="Floater.Show"
                              parameter="toybox" />
   </menu_item_call>
+  <menu_item_check label="Lock toolbars"
+                   layout="topleft"
+                   name="Lock Toolbars">
+    <menu_item_check.on_click function="ToggleControl"
+                              parameter="LockToolbars" />
+    <menu_item_check.on_check function="CheckControl"
+                              parameter="LockToolbars" />
+  </menu_item_check>
   <menu_item_separator layout="topleft" />
   <menu_item_check label="Icons and labels"
                    layout="topleft"

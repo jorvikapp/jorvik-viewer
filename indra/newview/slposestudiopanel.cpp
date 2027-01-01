@@ -29,6 +29,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "slposewindow.h"
+#include "jvcurrency.h"
 #include "slposestudiodocs.h"
 #include "slposestudioview.h"
 
@@ -141,7 +142,7 @@ bool hasString(const std::string& key)
 std::string getString(const std::string& key, const LLStringUtil::format_map_t& args = LLStringUtil::format_map_t())
 {
     const auto it = kStrings.find(key);
-    std::string text = it != kStrings.end() ? it->second : key;
+    std::string text = JVCurrency::text(it != kStrings.end() ? it->second : key);
     if (!args.empty())
         LLStringUtil::format(text, args);
     return text;

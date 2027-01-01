@@ -95,7 +95,7 @@ Exec=slipstream %u
 Icon=slipstream
 Terminal=false
 Categories=Game;Simulation;
-MimeType=x-scheme-handler/secondlife;
+MimeType=x-scheme-handler/hop;x-scheme-handler/secondlife;
 StartupNotify=true
 StartupWMClass=${channel:-Slipstream}
 EOF

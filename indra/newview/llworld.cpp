@@ -28,6 +28,7 @@
 #include "llcrossingtrace.h"
 
 #include "llworld.h"
+#include "jvregionsize.h"
 #include "llsafeurldisplay.h"
 #include "llrender.h"
 
@@ -208,12 +209,17 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host)
 
     origin_global = from_region_handle(region_handle);
 
+    const U32 region_width = JVRegionSize::get(region_handle);
+    if (region_width != mWidth)
+    {
+        LL_INFOS("RegionSize") << "Large region: " << region_width << " m" << LL_ENDL;
+    }
     const double create_t0 = LLCrossingTrace::nowMs();   // #568: construction cost (land, composition, overlay)
     regionp = new LLViewerRegion(region_handle,
                                     host,
-                                    mWidth,
+                                    region_width,
                                     WORLD_PATCH_SIZE,
-                                    getRegionWidthInMeters() );
+                                    region_width * mScale );
     if (!regionp)
     {
         LL_ERRS() << "Unable to create new region!" << LL_ENDL;
@@ -241,7 +247,7 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host)
     F32 region_y = 0.f;
     U64 adj_handle = 0;
 
-    F32 width = getRegionWidthInMeters();
+    F32 width = regionp->getWidth();
 
     LLViewerRegion *neighborp;
     from_region_handle(region_handle, &region_x, &region_y);
@@ -255,7 +261,8 @@ LLViewerRegion* LLWorld::addRegion(const U64 &region_handle, const LLHost &host)
         to_region_handle(adj_x, adj_y, &adj_handle);
 
         neighborp = getRegionFromHandle(adj_handle);
-        if (neighborp)
+        // (the edges are joined patch by patch: only between regions of one size)
+        if (neighborp && neighborp->getWidth() == width)
         {
             //LL_INFOS() << "Connecting " << region_x << ":" << region_y << " -> " << adj_x << ":" << adj_y << LL_ENDL;
             regionp->connectNeighbor(neighborp, dir);
@@ -1152,8 +1159,10 @@ void LLWorld::updateWaterObjects()
 
     min_x = (S32)region_x - range;
     min_y = (S32)region_y - range;
-    max_x = (S32)region_x + range;
-    max_y = (S32)region_y + range;
+    // (the last 256 m cell of the region: the region itself, unless it is a large one)
+    const S32 last_cell = llmax((S32)regionp->getWidth() - rwidth, 0);
+    max_x = (S32)region_x + last_cell + range;
+    max_y = (S32)region_y + last_cell + range;
 
     for (region_list_t::iterator iter = mRegionList.begin();
          iter != mRegionList.end(); ++iter)
@@ -1178,7 +1187,7 @@ void LLWorld::updateWaterObjects()
         for (y = min_y; y <= max_y; y += rwidth)
         {
             U64 region_handle = to_region_handle(x, y);
-            if (!getRegionFromHandle(region_handle))
+            if (!getRegionFromPosGlobal(LLVector3d(x + rwidth / 2, y + rwidth / 2, 0.0)))
             {   // No region at that area, so make water
                 holes.emplace_back(x, y);
                 hole_handles.push_back(region_handle);
@@ -1235,8 +1244,8 @@ void LLWorld::updateWaterObjects()
     center_y = min_y + (wy >> 1);
 
     S32 add_boundary[4] = {
-        (S32)(512 - (max_x - region_x)),
-        (S32)(512 - (max_y - region_y)),
+        (S32)(512 - (max_x - last_cell - (S32)region_x)),
+        (S32)(512 - (max_y - last_cell - (S32)region_y)),
         (S32)(512 - (region_x - min_x)),
         (S32)(512 - (region_y - min_y)) };
 
@@ -1779,7 +1788,7 @@ bool LLWorld::isInRegionRing(const U64& region_handle, F32 width) const
     F32 ax = 0.f, ay = 0.f, cx = 0.f, cy = 0.f;
     from_region_handle(anchor, &ax, &ay);
     from_region_handle(region_handle, &cx, &cy);
-    F32 aw = REGION_WIDTH_METERS;
+    F32 aw = (F32)JVRegionSize::get(anchor);
     for (const LLViewerRegion* regionp : mRegionList)
     {
         if (regionp && regionp->getHandle() == anchor)
@@ -1827,7 +1836,7 @@ void LLWorld::buildRingEval(RingEval& eval, U64 exclude_handle) const
     }
     if (mRingAnchor && !anchor_found)
     {
-        eval.mCore.push_back(grid_rect(mRingAnchor, REGION_WIDTH_METERS));
+        eval.mCore.push_back(grid_rect(mRingAnchor, (F32)JVRegionSize::get(mRingAnchor)));
     }
     if (any_seed)
     {
@@ -1851,7 +1860,7 @@ void LLWorld::buildRingEval(RingEval& eval, U64 exclude_handle) const
     }
     else if (mRingAnchor)
     {
-        F32 aw = REGION_WIDTH_METERS;
+        F32 aw = (F32)JVRegionSize::get(mRingAnchor);
         for (const LLViewerRegion* regionp : mRegionList)
         {
             if (regionp && regionp->getHandle() == mRingAnchor)
@@ -1910,9 +1919,8 @@ bool LLWorld::isRingCore(const RingEval& eval, U64 region_handle, F32 width) con
 
 bool LLWorld::refuseOutOfRingSimulator(const U64& region_handle, const LLHost& host)
 {
-    // Unknown width at EnableSimulator: 256 m, never looser than the real rect, so a
-    // region dropped with its real width cannot bounce back in.
-    F32 width = REGION_WIDTH_METERS;
+    // 256 m unless the grid said otherwise.
+    F32 width = (F32)JVRegionSize::get(region_handle);
     LLViewerRegion* existing = getRegionFromHandle(region_handle);
     if (existing)
     {
@@ -2144,11 +2152,11 @@ void LLWorld::reconnectStashedSims()
             already_connected.push_back(entry.first);
             continue;
         }
-        if (ringRefusal(eval, entry.first, REGION_WIDTH_METERS))
+        if (ringRefusal(eval, entry.first, (F32)JVRegionSize::get(entry.first)))
         {
             continue;
         }
-        if (isRingCore(eval, entry.first, REGION_WIDTH_METERS))
+        if (isRingCore(eval, entry.first, (F32)JVRegionSize::get(entry.first)))
         {
             core_ready.push_back(entry.first);
             continue;
@@ -2157,7 +2165,7 @@ void LLWorld::reconnectStashedSims()
         {
             continue;
         }
-        const F64 dist = eval.mDistOn ? region_edge_distance(eval.mAgentPos, entry.first, REGION_WIDTH_METERS) : 0.0;
+        const F64 dist = eval.mDistOn ? region_edge_distance(eval.mAgentPos, entry.first, (F32)JVRegionSize::get(entry.first)) : 0.0;
         if (best == RING_NO_HANDLE || dist < best_dist)
         {
             best = entry.first;

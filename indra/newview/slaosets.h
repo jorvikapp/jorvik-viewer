@@ -82,6 +82,14 @@ public:
     // True once the AO roots and their contents were scanned from a loaded
     // inventory (before that only the login snapshot is available).
     bool isInventoryScanned() const { return mScanned; }
+    // How many animations of the sets (those not in the folder themselves) are in this
+    // folder, for example the Trash, and the names of those sets.
+    S32 countAnimationsIn(const LLUUID& folder_id, std::string& set_names) const;
+    // The same for a selection of items and folders.
+    S32 countAnimationsIn(const uuid_vec_t& ids, std::string& set_names) const;
+    // Asks first when deleting these for good would take animations from a set. True when the
+    // question is shown: answer then gets the response (option 0: delete). False: nothing to ask.
+    static bool askBeforeDeleting(const uuid_vec_t& ids, std::function<void(const LLSD&, const LLSD&)> answer);
 
     // Editing. All inventory operations are asynchronous; the changed signal
     // fires once the inventory reflects them.

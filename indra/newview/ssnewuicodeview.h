@@ -92,7 +92,7 @@ inline std::string editorRml(const char* ev)
 // The editor's styles (the colours are the board's; the light theme's darker twins under .light).
 inline const char* kEditorStyle = R"css(
 .ced { display: block; position: relative; flex: 1 1 0; min-height: 60dp; overflow: hidden; padding: 6dp 0; border: 1dp $border; border-radius: 8dp;
-       background-color: #0c1018; font-family: DejaVu Sans Mono; font-size: 12dp; line-height: 20dp; color: #d6dae0; cursor: text; nav-up: none; nav-down: none; drag: drag; }
+       background-color: #1b1b1b; font-family: DejaVu Sans Mono; font-size: 12dp; line-height: 20dp; color: #d6dae0; cursor: text; nav-up: none; nav-down: none; drag: drag; }
 .ced.focus { border-color: $accent; }
 /* A press on a line, a number or a chip focuses the editor, never the element under the pointer (RmlUi focuses
    the nearest element whose focus is not none): the editor is the field the keys go to. */
@@ -104,7 +104,7 @@ inline const char* kEditorStyle = R"css(
 .cer { display: flex; flex-direction: row; align-items: flex-start; min-height: 20dp; }
 .cer.cur { background-color: #ffffff08; }
 .ced.wrap .cer.cur { background-color: transparent; }
-.cer.land { background-color: #a579d633; }
+.cer.land { background-color: #00a1e033; }
 .ced.ctrl .c-def { color: #a9c8ff; text-decoration: underline; cursor: pointer; }
 .ceno { display: flex; flex: 0 0 46dp; justify-content: flex-end; align-items: center; height: 20dp; padding-right: 12dp; color: #5d6675; }
 /* a fold's mark (board 29): in the number's 12 dp right margin, always there faintly; a chevron down (open) or right (shut) */
@@ -139,7 +139,7 @@ inline const char* kEditorStyle = R"css(
 .ced.focus.blink .c-caret { visibility: hidden; }
 .c-sel { background-color: $textSelection; }
 .c-fh { background-color: #ffc85733; border-radius: 2dp; }
-.c-fh.c-on { background-color: #ffc85799; color: #10151e; }
+.c-fh.c-on { background-color: #ffc85799; color: #0d1216; }
 .c-sq { color: $bad; text-decoration: underline; }
 .c-kw { color: #c9a0f0; } .c-ev { color: #7fd1b9; } .c-fn { color: #7fb4ff; } .c-str { color: #e6c07b; } .c-num { color: #f2a3c3; }
 .c-ty { color: #c9a0f0; } .c-co { color: #f2a3c3; } .c-pp { color: #e6c07b; } .c-cm { color: #6f7886; }
@@ -157,7 +157,7 @@ inline const char* kEditorStyle = R"css(
          font-family: DejaVu Sans Mono; font-size: 12dp; line-height: 20dp; white-space: nowrap; }
 .cesa { font-weight: bold; text-decoration: underline; }
 .cesd { display: block; font-family: Inter; line-height: 17dp; color: $muted; }
-.c-ren { border: 1dp $accent; border-radius: 4dp; background-color: #0c1018; }
+.c-ren { border: 1dp $accent; border-radius: 4dp; background-color: #1b1b1b; }
 .c-ren.bad { border-color: $bad; }
 .cepop { display: block; position: absolute; padding: 4dp 10dp; border: 1dp $borderStrong; border-radius: 10dp; background-color: $solidRaised;
          font-family: Inter; font-size: 12dp; line-height: 18dp; color: $muted; white-space: nowrap; }

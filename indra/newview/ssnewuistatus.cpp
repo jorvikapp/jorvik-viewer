@@ -1,6 +1,7 @@
 // #703 The new interface's status bar (see ssnewuistatus.h).
 #include "llviewerprecompiledheaders.h"
 #include "ssnewuistatus.h"
+#include "jvcurrency.h"
 
 #include "llagent.h"
 #include "llagentcamera.h"
@@ -289,8 +290,8 @@ void refreshBalance(State* s)
         return;
     const std::string amount = LLResMgr::getInstance()->getMonetaryString(gStatusBar->getBalance());
     // One run, the L$ written against the number (rule 4.6): L$1,250.
-    set(s, s->balance, "L$" + (gSavedSettings.getBOOL("ObscureBalanceInStatusBar") ? std::string("****") : amount), "balance");
-    s->balanceWhat = "L$" + amount + ".";
+    set(s, s->balance, JVCurrency::prefix() + (gSavedSettings.getBOOL("ObscureBalanceInStatusBar") ? std::string("****") : amount), "balance");
+    s->balanceWhat = JVCurrency::prefix() + amount + ".";
 }
 
 // The bell: the cards waiting top right, as the cards count them (SSNewUINotices::bellCount), never
@@ -406,7 +407,7 @@ void updateHover(State* s, float density)
     else if (id == "st-time")
         setTip(s, "Second Life time", s->dateWhat, std::string());
     else if (id == "st-money")
-        setTip(s, "L$ balance", s->balanceWhat, "Click: Buy L$, Shop, refresh, hide");
+        setTip(s, JVCurrency::text("L$ balance"), s->balanceWhat, JVCurrency::text("Click: Buy L$, Shop, refresh, hide"));
     else if (id == "st-chat")
         setTip(s, "Waiting in Chat", s->chatWhat + ".", "Click: Chat, at the newest");
     else if (id == "st-bell")

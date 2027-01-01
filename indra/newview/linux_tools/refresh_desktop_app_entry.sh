@@ -14,11 +14,12 @@ function install_desktop_entry()
 [Desktop Entry]\n\
 Name=Jorvik Viewer\n\
 Comment=Vulkan viewer for Second Life\n\
-Exec=${installation_prefix}/jorvik-viewer\n\
+Exec=${installation_prefix}/jorvik-viewer %u\n\
 Icon=${installation_prefix}/jorvik-viewer_icon.png\n\
 Terminal=false\n\
 Type=Application\n\
 Categories=Application;Network;\n\
+MimeType=x-scheme-handler/hop;x-scheme-handler/secondlife;x-scheme-handler/x-grid-location-info;\n\
 StartupNotify=true\n\
 X-Desktop-File-Install-Version=3.0"
 

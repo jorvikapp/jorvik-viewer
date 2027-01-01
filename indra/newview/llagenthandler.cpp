@@ -53,13 +53,21 @@ public:
             return true; // don't block, will fail later
         }
 
+        const std::string verb = params[1].asString();
+        // These change the block list without asking: not from a link in chat, a script or a
+        // web page. The viewer's own menus send trusted links, which do not come through here
+        // (secondlife/viewer #6731).
+        if (verb == "mute" || verb == "unmute" || verb == "block" || verb == "unblock")
+        {
+            return false;
+        }
+
         if (nav_type == NAV_TYPE_CLICKED
             || nav_type == NAV_TYPE_EXTERNAL)
         {
             return true;
         }
 
-        const std::string verb = params[1].asString();
         if (verb == "about" || verb == "inspect" || verb == "reportAbuse")
         {
             return true;

@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llpanelgrouplandmoney.h"
+#include "jvcurrency.h"
 
 #include "lluiconstants.h"
 #include "roles_constants.h"
@@ -1468,7 +1469,7 @@ void LLGroupMoneyPlanningTabEventHandler::processReply(LLMessageSystem* msg,
 
         text.append(time_str);
         text.append(".\n\n");
-        text.append(llformat("%-23sL$%6d\n", LLTrans::getString("GroupMoneyBalance").c_str(), balance ));
+        text.append(llformat("%-23s%s%6d\n", LLTrans::getString("GroupMoneyBalance").c_str(), JVCurrency::symbol().c_str(), balance ));
         text.append(1, '\n');
     }
 

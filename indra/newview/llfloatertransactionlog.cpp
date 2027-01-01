@@ -30,6 +30,7 @@
 
 #include "llviewerprecompiledheaders.h"
 #include "llfloatertransactionlog.h"
+#include "jvcurrency.h"
 
 #include "llavataractions.h"
 #include "llavatarnamecache.h"
@@ -86,7 +87,7 @@ void LLFloaterTransactionLog::addTransaction(const LLDate& date, const LLUUID& s
     row["column"][0]["column"] = "time";
     row["column"][0]["value"]  = date.toHTTPDateString(LLStringExplicit("%H:%M:%S"));
     row["column"][2]["column"] = "amount";
-    row["column"][2]["value"]  = llformat("L$%d", (incoming ? amount : -amount));
+    row["column"][2]["value"]  = JVCurrency::prefix() + llformat("%d", (incoming ? amount : -amount));
     row["column"][2]["halign"] = LLFontGL::RIGHT;
 
     mAvatarNameCacheConnection =

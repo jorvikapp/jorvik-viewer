@@ -44,6 +44,12 @@ namespace LLGridInfo
     /// main thread, once the request succeeded, failed or timed out.
     void addGridFromURI(const std::string& uri, result_fn_t callback);
 
+    /// The grid's own answer, as parseGridInfo gives it (empty when it did not answer)
+    typedef std::function<void(bool answered, const LLSD& info)> info_fn_t;
+
+    /// Fetch <uri>/get_grid_info the same way and only hand it over: no grid is added.
+    void askFromURI(const std::string& uri, info_fn_t callback);
+
     /// Convert a get_grid_info document (root <gridinfo>) to a map of its element names to
     /// text.  Returns false if the text is not such a document.
     bool parseGridInfo(const std::string& body, LLSD& info);

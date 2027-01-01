@@ -32,6 +32,7 @@
 #include "llcommandmanager.h"
 #include "llmenugl.h"
 #include "lltrans.h"
+#include "llui.h"
 #include "llinventory.h"
 #include "lliconctrl.h"
 #include "llfloater.h"
@@ -155,6 +156,13 @@ LLToolBar::~LLToolBar()
     delete mButtonRemoveSignal;
 }
 
+// static
+bool LLToolBar::isLocked()
+{
+    static LLCachedControl<bool> locked(*LLUI::getInstance()->mSettingGroups["config"], "LockToolbars", false);
+    return locked;
+}
+
 void LLToolBar::createContextMenu()
 {
     if (!mPopupMenuHandle.get())
@@ -190,7 +198,7 @@ void LLToolBar::createContextMenu()
     if (mRemoveButtonHandle.get())
     {
         // Disable/Enable the "Remove button" menu item depending on whether or not a button was clicked
-        mRemoveButtonHandle.get()->setEnabled(mRightMouseTargetButton != NULL);
+        mRemoveButtonHandle.get()->setEnabled(mRightMouseTargetButton != NULL && !isLocked());
     }
 }
 
@@ -590,7 +598,7 @@ void LLToolBar::onRemoveSelectedCommand()
 {
     llassert(!mReadOnly);
 
-    if (mRightMouseTargetButton)
+    if (mRightMouseTargetButton && !isLocked())
     {
         removeCommand(mRightMouseTargetButton->getCommandId());
 
@@ -1266,7 +1274,7 @@ bool LLToolBar::handleDragAndDrop(S32 x, S32 y, MASK mask, bool drop,
     // <GMDX> an inventory item or folder: pinned here as a button of its own. Only inside the pin
     // zone (getGMDXPinZone): the bottom toolbar spans the screen, and anywhere else the drag goes
     // on to the world (rezzing an object dropped there) as it always did.
-    if (cargo_type != DAD_WIDGET && !mReadOnly && sGMDXPinCargo && getGMDXPinZone().pointInRect(x, y))
+    if (cargo_type != DAD_WIDGET && !mReadOnly && !isLocked() && sGMDXPinCargo && getGMDXPinZone().pointInRect(x, y))
     {
         const LLCommandId pin = sGMDXPinCargo(cargo_type, cargo_data, drop);
         if (pin != LLCommandId::null)
@@ -1372,7 +1380,8 @@ bool LLToolBarButton::handleHover(S32 x, S32 y, MASK mask)
     S32 mouse_distance_squared = (x - mMouseDownX) * (x - mMouseDownX) + (y - mMouseDownY) * (y - mMouseDownY);
     if (mouse_distance_squared > DRAG_N_DROP_DISTANCE_THRESHOLD * DRAG_N_DROP_DISTANCE_THRESHOLD
         && hasMouseCapture() &&
-        mStartDragItemCallback && mHandleDragItemCallback)
+        mStartDragItemCallback && mHandleDragItemCallback &&
+        !LLToolBar::isLocked())
     {
         if (!mIsDragged)
         {

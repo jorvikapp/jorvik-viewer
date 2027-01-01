@@ -15,7 +15,9 @@
 //      (the reproduction: the fixture sees the bug it guards against);
 //   3. every capacity stays inside the rigged budget (no unbounded growth), pressed or calm;
 //   4. under pressure faces may drop, but every drawn face's range lies inside the capacity and
-//      no two drawn ranges overlap (never wrong data), and once the pressure ends they return.
+//      no two drawn ranges overlap (never wrong data), and once the pressure ends they return;
+//   5. #1865: a crowd bound by a rigged budget that creeps up (the smoothed VRAM budget
+//      recovering) re-creates the skinned-vertex buffer a few times a minute, not twice a second.
 #include "vkgfx/llcleanrigsizing.h"
 
 #include <cstdio>
@@ -226,7 +228,36 @@ int main()
         const Result after = simulate(w, 1200, true, 40ull << 20, 600);
         check(after.late_drops == 0 && after.max_run <= 1, "a static crowd dropped faces after the pressure", 0);
     }
-    // 5. a refused grow's backoff: capped (~5 s) while calm, the doubling (to ~80 s) only pressed.
+    // 5. #1865 (RTX 3070, a full club, the avatar-memory rung held): demand far over the budget, so
+    //    both targets are the budget's shares, and the budget rises ~20k vertices/s for 65 s. The
+    //    log shows 87 re-creations in 66 s, each with a device wait.
+    {
+        constexpr int kFps = 45, kSecs = 65;
+        const uint64_t from = 7500000, to = 8690000;
+        LLCleanRigSizing::Inputs in;
+        in.ub_verts = 9000000; in.ub_cache = 12000000; in.ub_items = 47000;
+        in.have_gpu = true; in.peak_v = 9000000; in.peak_w = 47000;
+        in.cache_measured = true; in.cache_compact = in.cache_used = 12000000;
+        in.headroom_pct = 25; in.shrink_tight = true; in.calm = false;
+        in.budget_items = 47292;
+        uint64_t dyn = 3878401, cache = from / 3 * 2 + 4096;
+        int resizes = 0;
+        for (int f = 0; f < kFps * kSecs; ++f)
+        {
+            in.budget_verts = from + (to - from) * (uint64_t)f / (kFps * kSecs);
+            in.cache_cap = cache;
+            const LLCleanRigSizing::Targets t = LLCleanRigSizing::targets(in);
+            const uint64_t d = LLCleanRigSizing::dynCapacityFor(dyn, t.dyn, false);
+            const uint64_t c = LLCleanRigSizing::cacheCapacityFor(cache, t.cache, false);
+            if (d != dyn || c != cache) ++resizes;
+            dyn = d;
+            cache = c;
+            check(cache >= t.cache && cache <= t.cache + t.cache / 8u, "the skin cache is not within 1/8 of its target", f);
+        }
+        std::printf("creeping budget: %d buffer re-creations in %d s\n", resizes, kSecs);
+        check(resizes <= 5, "a creeping rigged budget re-creates the skinned-vertex buffer over and over (#1865)", resizes);
+    }
+    // 6. a refused grow's backoff: capped (~5 s) while calm, the doubling (to ~80 s) only pressed.
     for (uint32_t k = 0; k < 40; ++k)
         check(LLCleanRigSizing::growBackoffFrames(k, true) <= LLCleanRigSizing::kCalmGrowBackoffFrames,
               "calm: a refused grow backs off past the calm cap", (int)k);

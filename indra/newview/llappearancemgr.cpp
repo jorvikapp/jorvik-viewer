@@ -3516,7 +3516,10 @@ try
         {
             gest_ids.push_back(gest_items.at(i)->getLinkedUUID());
         }
-        LLGestureMgr::instance().deactivateGestures(gest_ids);
+        // #1869: the slam admitted above replaces every COF link. Removing the gesture links
+        // as well would be a second change inside this one, which is refused as Busy.
+        const bool remove_cof_links = false;
+        LLGestureMgr::instance().deactivateGestures(gest_ids, remove_cof_links);
     }
 
 

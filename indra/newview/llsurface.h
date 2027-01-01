@@ -118,6 +118,7 @@ public:
     S32 getGridsPerEdge() const;
     S32 getPatchesPerEdge() const;
     S32 getGridsPerPatchEdge() const;
+    F32 getMetersPerEdge() const { return mMetersPerEdge; }
     U32 getRenderStride(const U32 render_level) const;
     U32 getRenderLevel(const U32 render_stride) const;
 

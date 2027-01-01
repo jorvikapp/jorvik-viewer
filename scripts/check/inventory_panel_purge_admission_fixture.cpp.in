@@ -74,6 +74,12 @@ LLAdmission remove_inventory_object(const LLUUID& id, void*)
     ++accepted[id.value]; if (acceptedHook) acceptedHook(id);
     return LLAdmission::admitted(id);
 }
+struct SLAOSets
+{
+    static inline bool used = false; static inline unsigned asked = 0;
+    template<class Fn> static bool askBeforeDeleting(const std::vector<LLUUID>&, Fn fn)
+    { if (!used) return false; ++asked; LLNotificationsUtil::answer = std::move(fn); return true; }
+};
 @METHODS@
 static void reset()
 {
@@ -128,8 +134,18 @@ static void confirmationBoundAndBinding()
     changed.root.rows.emplace(4, LLFolderViewItem{4});
     LLNotificationsUtil::answer({}, {}); assert(!used && changed.root.rows.at(4).selected);
 }
+static void animationsOfTheAO()
+{
+    // Animations an AO set uses: its question comes instead of the usual one, and Cancel keeps everything.
+    reset(); SLAOSets::used = true; LLInventoryPanel panel; panel.purgeSelectedItems();
+    assert(SLAOSets::asked == 1 && !confirmations && !used);
+    LLNotificationsUtil::selected = 1; LLNotificationsUtil::answer({}, {}); assert(!used && panel.root.getSelectedCount() == 3);
+    LLNotificationsUtil::selected = 0; LLNotificationsUtil::answer({}, {}); assert(used == 3 && panel.root.getSelectedCount() == 0);
+    SLAOSets::used = false;
+}
 int main()
 {
+    animationsOfTheAO();
     suffixAndReplay(); refusalAndWeakLifecycle(); confirmationBoundAndBinding();
     std::cout << "actual purge confirmation/callback source admission, weak lifecycle and selection ownership PASS\n";
 }

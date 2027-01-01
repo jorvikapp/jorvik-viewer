@@ -27,6 +27,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "llfloaterbuyland.h"
+#include "jvgridcurrency.h"
 
 // viewer includes
 #include "llagent.h"
@@ -841,11 +842,7 @@ void LLFloaterBuyLandUI::startTransaction(TransactionType type, const LLSD& para
     mTransactionType = type;
 
     // Select a URI and method appropriate for the transaction type.
-    static std::string transaction_uri;
-    if (transaction_uri.empty())
-    {
-        transaction_uri = LLGridManager::getInstance()->getHelperURI() + "landtool.php";
-    }
+    const std::string transaction_uri = JVGridCurrency::helperURI() + "landtool.php";
 
     const char* method;
     switch (mTransactionType)

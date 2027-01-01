@@ -261,6 +261,9 @@ public:
     void setHandleDragCallback(tool_handledrag_callback_t cb) { mHandleDragItemCallback = cb; }
     void setHandleDropCallback(tool_handledrop_callback_t cb) { mHandleDropCallback     = cb; }
     bool isReadOnly() const { return mReadOnly; }
+    // The user's lock on all toolbars (LockToolbars): buttons still work, but dragging, dropping
+    // and removing them is refused.
+    static bool isLocked();
     LLCenterLayoutPanel * getCenterLayoutPanel() const { return mCenterPanel; }
 
     LLToolBarButton* createButton(const LLCommandId& id);

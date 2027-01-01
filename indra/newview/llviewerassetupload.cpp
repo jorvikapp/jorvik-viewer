@@ -28,6 +28,7 @@
 #include "llviewerprecompiledheaders.h"
 
 #include "linden_common.h"
+#include "jvcurrency.h"
 #include "llviewertexturelist.h"
 #include "llimage.h"
 #include "llimagej2c.h"
@@ -513,8 +514,8 @@ LLSD LLNewFileResourceUploadInfo::prepareUpload()
             LLSD error;
             error["error"] = LLSD::Boolean(true);
             error["label"] = "ErrorMessage";
-            error["message"] = llformat("The encoded image (%d x %d) costs L$%d, more than the L$%d confirmed; not uploaded.",
-                                        mEncodedW, mEncodedH, cost, getExpectedUploadCost());
+            error["message"] = JVCurrency::text(llformat("The encoded image (%d x %d) costs L$%d, more than the L$%d confirmed; not uploaded.",
+                                        mEncodedW, mEncodedH, cost, getExpectedUploadCost()));
             return error;
         }
         setExpectedUploadCost(cost);
